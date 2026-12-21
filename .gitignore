@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 *.tmp
 .env
+
+# cópia do drones_description baixada no build da Vercel
+_descricao/
+.vercel

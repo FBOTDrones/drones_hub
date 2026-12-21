@@ -21,7 +21,11 @@ _trava = threading.Lock()
 
 
 def pasta_description() -> Path:
-    return Path(os.environ.get("DRONES_DESCRIPTION_DIR", RAIZ.parent / "drones_description")).resolve()
+    """Ordem: DRONES_DESCRIPTION_DIR, cópia baixada no build da Vercel (_descricao), repo irmão."""
+    if os.environ.get("DRONES_DESCRIPTION_DIR"):
+        return Path(os.environ["DRONES_DESCRIPTION_DIR"]).resolve()
+    baixada = RAIZ / "_descricao"
+    return (baixada if baixada.is_dir() else RAIZ.parent / "drones_description").resolve()
 
 
 def pasta_dados() -> Path:
@@ -70,6 +74,10 @@ def salvar_layout(drone_id: str, nome: str, comps: dict) -> str:
 
 def missoes() -> dict:
     return _ler(pasta_dados() / "missoes.yaml") or {}
+
+
+def equipe() -> dict:
+    return _ler(pasta_dados() / "equipe.yaml") or {}
 
 
 def melhorias() -> list[dict]:

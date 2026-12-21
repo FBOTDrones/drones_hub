@@ -317,8 +317,21 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
     $('#salvar').disabled = false;
   }
 
+  // No site publicado (somente leitura) salvar = abrir Pull Request no drones_description.
+  async function abrirPR() {
+    const descricao = prompt('Descreva a mudança de layout (vai no Pull Request):', '');
+    if (descricao === null) return;
+    $('#estado').textContent = 'Abrindo Pull Request…';
+    try {
+      const r = await api(`/drones/${drone.id}/layout/pr`, { method: 'POST', body: { componentes: layout, descricao } });
+      Object.assign(salvo, structuredClone(layout)); atualizar();
+      $('#estado').innerHTML = `<span style="color:var(--ok)">PR #${r.numero} aberto.</span> Depois do merge o site atualiza sozinho. <a href="${esc(r.url)}" target="_blank" rel="noopener">Ver no GitHub</a>`;
+    } catch (e) { $('#estado').innerHTML = `<span style="color:var(--falha)">Erro: ${esc(e.message)}</span>`; }
+  }
+  const salvarAgora = () => (config.somente_leitura ? abrirPR() : salvar());
+
   function teclas(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); salvar(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); salvarAgora(); return; }
     if (e.target.tagName === 'INPUT') return;
     if (e.key === 't' || e.key === 'T') gizmo.setMode('translate');
     if (e.key === 'r' || e.key === 'R') gizmo.setMode('rotate');
@@ -333,17 +346,11 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   $('#snapRot').onchange = e => { const v = Number(e.target.value); gizmo.setRotationSnap(v ? rad(v) : null); };
   $('#snapSup').onchange = e => { snap.sup = e.target.checked; };
   $('#snapCentro').onchange = e => { snap.centro = e.target.checked; };
-  if (config.github) {
-    $('#pr').hidden = false;
-    $('#pr').onclick = async () => {
-      const descricao = prompt('Descreva a mudança de layout (vai no Pull Request):', '');
-      if (descricao === null) return;
-      $('#estado').textContent = 'Abrindo Pull Request…';
-      try {
-        const r = await api(`/drones/${drone.id}/layout/pr`, { method: 'POST', body: { componentes: layout, descricao } });
-        $('#estado').innerHTML = `<span style="color:var(--ok)">PR #${r.numero} aberto:</span> <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>`;
-      } catch (e) { $('#estado').innerHTML = `<span style="color:var(--falha)">Erro: ${esc(e.message)}</span>`; }
-    };
+  if (config.github) { $('#pr').hidden = false; $('#pr').onclick = abrirPR; }
+  if (config.somente_leitura) {
+    $('#salvar').hidden = true;
+    $('#pr').classList.add('principal'); $('#pr').textContent = 'Salvar como Pull Request';
+    $('#pr').parentElement.prepend($('#pr'));
   }
   $('#desfazer').onclick = () => {
     for (const c of drone.componentes ?? []) { layout[c.id] = structuredClone(salvo[c.id]); aplicarPose(grupos[c.id], layout[c.id]); }

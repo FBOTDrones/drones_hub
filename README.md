@@ -54,3 +54,35 @@ Sem token, tudo funciona com arquivos locais (o layout é gravado na cópia loca
 | Eixo central | puxa x ou y para 0 quando a peça está a menos de 8 mm |
 
 `T` move, `R` gira, `Esc` solta, `Ctrl+S` salva.
+
+## Site publicado (Vercel)
+
+O mesmo código roda em dois lugares:
+
+| | PC do NAUTEC | Vercel |
+|---|---|---|
+| Acesso | rede do lab / Tailscale, sem login | internet, página inicial pública, resto com login do GitHub |
+| Dados | `../drones_description` no disco | cópia do `drones_description@main` baixada no build |
+| Salvar layout | grava o YAML | abre Pull Request no `drones_description` |
+| Melhorias | Issues (ou `data/melhorias.yaml`) | Issues do `drones_ws` |
+
+Só entra quem é membro da organização FBOTDrones. A filiação é conferida de novo a cada
+10 minutos, então quem sai da organização perde o acesso logo.
+
+Públicos: início (drones em 3D, fases, regras, equipe) e páginas das fases.
+Pedem login: ficha do drone, planejador 3D, melhorias e os dados para o simulador.
+
+### Configurar uma vez
+
+1. **OAuth App** em `github.com/organizations/FBOTDrones/settings/applications` → *New OAuth App*:
+   Homepage `https://<projeto>.vercel.app`, callback `https://<projeto>.vercel.app/api/auth/retorno`.
+   Copie o Client ID e gere um Client secret.
+2. **Token do servidor** (fine-grained, dono FBOTDrones): Contents e Pull requests (read/write) no
+   `drones_description`, Issues (read/write) no `drones_ws`, e na organização **Members: read**.
+3. **Vercel** → *Add New Project* → importe `FBOTDrones/drones_hub` (o preset FastAPI é detectado).
+   Variáveis: `GITHUB_TOKEN`, `GITHUB_ORG=FBOTDrones`, `GITHUB_OAUTH_CLIENT_ID`,
+   `GITHUB_OAUTH_CLIENT_SECRET`, `SESSION_SECRET`, `SITE_URL`.
+4. **Deploy hook**: Vercel → Settings → Git → Deploy Hooks (branch `main`). Guarde a URL como
+   secret `VERCEL_DEPLOY_HOOK` no `drones_description`. Cada push na main dele atualiza o site.
+
+Push na `main` do `drones_hub` publica sozinho (integração Git da Vercel).

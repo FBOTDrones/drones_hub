@@ -87,9 +87,9 @@ def _labels(drone: str, prioridade: str, status: str) -> list[str]:
     return ls + (["em andamento"] if status == "andamento" else [])
 
 
-def criar_melhoria(m: dict) -> dict:
+def criar_melhoria(m: dict, assinatura: str = "") -> dict:
     corpo = {"title": m["titulo"], "labels": _labels(m["drone"], m["prioridade"], m["status"]),
-             "body": "Criada pelo drones_hub."}
+             "body": "Criada pelo drones_hub." + assinatura}
     if m.get("responsavel"):
         corpo["assignees"] = [m["responsavel"]]
     return _issue_para_melhoria(_req("POST", f"/repos/{org()}/{repo_backlog()}/issues", corpo))

@@ -2,7 +2,8 @@ import { rotuloStatus } from './regras.js';
 
 const main = document.getElementById('conteudo');
 let limpar = [];          // funções que liberam o que a página abriu (WebGL, planejador)
-let cache = { drones: null, missoes: null, config: null, detalhes: {} };
+let cache = { drones: null, missoes: null, config: null, eu: null, equipe: null, detalhes: {} };
+const PRIVADAS = ['drone', 'layout', 'melhorias'];   // pedem login no site publicado
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const selo = (status, texto) => `<span class="selo ${esc(status)}">${esc(texto ?? rotuloStatus[status] ?? status)}</span>`;
@@ -14,6 +15,11 @@ export async function api(caminho, opcoes = {}) {
     headers: { 'Content-Type': 'application/json', ...(opcoes.headers ?? {}) },
     body: opcoes.body && typeof opcoes.body !== 'string' ? JSON.stringify(opcoes.body) : opcoes.body,
   });
+  if (r.status === 401 && cache.config?.login) {   // sessão expirou: volta pela tela de entrar
+    cache.eu = { login_ativo: true, usuario: null };
+    location.hash = '#/entrar';
+    throw new Error('Entre com o GitHub para continuar.');
+  }
   if (!r.ok) {
     let msg = `HTTP ${r.status}`;
     try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch {}
@@ -23,12 +29,13 @@ export async function api(caminho, opcoes = {}) {
 }
 
 async function base() {
-  if (!cache.drones) [cache.drones, cache.missoes, cache.config] = await Promise.all([api('/drones'), api('/missoes'), api('/config')]);
+  if (!cache.drones) [cache.drones, cache.missoes, cache.config, cache.eu, cache.equipe] =
+    await Promise.all([api('/drones'), api('/missoes'), api('/config'), api('/eu'), api('/equipe')]);
   return cache;
 }
 const detalhe = async id => (cache.detalhes[id] ??= await api(`/drones/${id}`));
 export function invalidar() {
-  cache = { drones: null, missoes: null, config: null, detalhes: {} };
+  cache = { ...cache, drones: null, missoes: null, detalhes: {} };
   import('./vitrine.js').then(v => v.esquecer());   // renders refletem o layout novo
 }
 
@@ -40,7 +47,16 @@ function menu(ativo) {
     ['#/missoes', 'Fases'], ['#/melhorias', 'Melhorias'], ['/docs', 'API']];
   document.getElementById('menu').innerHTML = itens.map(([h, t]) =>
     `<a href="${h}"${h === ativo ? ' class="ativo" aria-current="page"' : ''}>${esc(t)}</a>`).join('');
+  const conta = document.getElementById('conta'), u = cache.eu?.usuario;
+  if (!cache.config?.login) conta.innerHTML = '';
+  else if (u) {
+    conta.innerHTML = `<span class="quem">${u.avatar ? `<img src="${esc(u.avatar)}&s=64" alt="" width="28" height="28">` : ''}${esc(u.login)}</span>
+      <button type="button" class="botao fino" id="sair">Sair</button>`;
+    conta.querySelector('#sair').onclick = async () => { await fetch('/api/auth/sair', { method: 'POST' }); location.href = '/'; };
+  } else conta.innerHTML = `<a class="botao fino" href="${urlEntrar()}">Entrar</a>`;
 }
+const urlEntrar = (volta = location.hash || '#/') => `/api/auth/entrar?volta=${encodeURIComponent(volta.startsWith('#/entrar') ? '#/' : volta)}`;
+const precisaEntrar = pag => cache.config?.login && !cache.eu?.usuario && PRIVADAS.includes(pag);
 
 // ---------- entrada das seções ----------
 // Cada [data-a] sobe 24 px com opacidade quando entra na tela, em sequência dentro da sua seção.
@@ -64,7 +80,10 @@ async function rota() {
     await base();
     menu(pag === 'layout' ? `#/drone/${id}` : pag === 'missao' ? '#/missoes' : pag ? `#/${pag}${pag === 'drone' ? '/' + id : ''}` : '#/');
     window.scrollTo(0, 0);
-    if (!pag) await inicio();
+    if (precisaEntrar(pag)) paginaEntrar(location.hash);
+    else if (pag === 'entrar') paginaEntrar('#/');
+    else if (pag === 'sem-acesso') paginaSemAcesso();
+    else if (!pag) await inicio();
     else if (pag === 'drone') await paginaDrone(id);
     else if (pag === 'missoes') paginaMissoes();
     else if (pag === 'missao') paginaMissao(Number(id));
@@ -108,6 +127,35 @@ const rodape = () => `<footer class="rodape">
       <span><a href="https://github.com/FBOTDrones" target="_blank" rel="noopener">GitHub FBOTDrones</a> · <a href="/docs">API</a></span></div>
     <div class="wrap"><p class="rodape-marca" aria-hidden="true">FBOT Drones</p></div></footer>`;
 
+function secaoEquipe() {
+  const e = cache.equipe;
+  if (!e?.areas?.length) return '';
+  return `<section class="wrap secao equipe">
+      <h2 data-a>A equipe</h2>
+      ${e.historico ? `<p class="lead" data-a>${esc(e.historico)}</p>` : ''}
+      <div class="areas">${e.areas.map(a => `<div class="area" data-a><b>${esc(a.nome)}</b>
+        <ul>${(a.pessoas ?? []).map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`).join('')}</div>
+      ${cache.config?.login && !cache.eu?.usuario ? `<p class="sub" data-a>É da equipe? <a href="${urlEntrar('#/')}">Entre com o GitHub</a> para ver as fichas, o planejador 3D e as melhorias.</p>` : ''}
+    </section>`;
+}
+
+function paginaEntrar(volta) {
+  main.innerHTML = `<header class="wrap cab entrar">
+      <h1 data-a>Área da equipe</h1>
+      <p class="lead" data-a>A ficha dos drones, o planejador 3D e as melhorias são só para quem faz parte da organização FBOTDrones no GitHub.</p>
+      <div class="acoes" data-a><a class="botao principal" href="${urlEntrar(volta)}">Entrar com GitHub</a><a class="botao" href="#/">Voltar ao início</a></div>
+      <p class="sub" data-a>Ainda não está na organização? Peça o convite a quem coordena a equipe.</p>
+    </header>${rodape()}`;
+}
+
+function paginaSemAcesso() {
+  main.innerHTML = `<header class="wrap cab entrar">
+      <h1 data-a>Sem acesso</h1>
+      <p class="lead" data-a>Sua conta do GitHub não é membro da organização FBOTDrones. Peça o convite a quem coordena a equipe e entre de novo depois de aceitar.</p>
+      <div class="acoes" data-a><a class="botao" href="#/">Voltar ao início</a></div>
+    </header>${rodape()}`;
+}
+
 // ---------- páginas ----------
 async function inicio() {
   const { drones, missoes } = cache;
@@ -144,7 +192,7 @@ async function inicio() {
     <section class="wrap secao duas">
       <h2 data-a>Regras para todas as fases</h2>
       <ul class="regras-texto">${(missoes.regras_gerais ?? []).map(t => `<li data-a>${esc(t)}</li>`).join('')}</ul>
-    </section>${rodape()}`;
+    </section>${secaoEquipe()}${rodape()}`;
 
   const palco = main.querySelector('#palco');
   let parar = null;
