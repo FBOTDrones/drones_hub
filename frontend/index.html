@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FBOT Drones</title>
+  <script>document.documentElement.classList.add('js')</script>
+  <link rel="icon" href="/static/img/logo-fbot.png">
   <link rel="stylesheet" href="/static/css/style.css">
   <script type="importmap">
     {
@@ -17,7 +19,10 @@
 </head>
 <body>
   <header class="topo">
-    <a class="marca" href="#/">FBOT <span>Drones</span></a>
+    <a class="marca" href="#/" aria-label="FBOT Drones, início">
+      <img src="/static/img/logo-fbot.png" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
+      <b hidden>FBOT</b> <span>Drones</span>
+    </a>
     <nav id="menu"></nav>
   </header>
   <main id="conteudo"><p class="carregando">Carregando dados…</p></main>
