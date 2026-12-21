@@ -1,5 +1,5 @@
 # Backlog de melhorias. Editado pelo site (aba Melhorias) ou à mão.
-# status: aberto | andamento | feito    drone: x500 | kopis | geral    prioridade: alta | media | baixa
+# status: aberto | andamento | feito    drone: x500 | drone2 | geral    prioridade: alta | media | baixa
 melhorias:
 - id: 1
   drone: x500
@@ -26,31 +26,31 @@ melhorias:
   status: aberto
   responsavel: ''
 - id: 5
-  drone: kopis
+  drone: drone2
   titulo: Medir entre eixos (limite de 330 mm)
   prioridade: alta
   status: aberto
   responsavel: ''
 - id: 6
-  drone: kopis
+  drone: drone2
   titulo: DShot nas MAIN com BRD_IO_DSHOT=1 (DShot300)
   prioridade: alta
   status: aberto
   responsavel: ''
 - id: 7
-  drone: kopis
+  drone: drone2
   titulo: Notch por FFT em voo
   prioridade: media
   status: aberto
   responsavel: ''
 - id: 8
-  drone: kopis
+  drone: drone2
   titulo: Conferir MOT_THST_HOVER com o Livox embarcado
   prioridade: alta
   status: aberto
   responsavel: ''
 - id: 9
-  drone: kopis
+  drone: drone2
   titulo: Confirmar modelo dos motores e ESCs
   prioridade: media
   status: aberto

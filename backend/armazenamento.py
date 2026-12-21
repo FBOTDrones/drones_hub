@@ -78,6 +78,6 @@ def melhorias() -> list[dict]:
 
 def salvar_melhorias(lista: list[dict]) -> None:
     cab = ("# Backlog local (usado quando o GitHub não está configurado no drones_hub).\n"
-           "# status: aberto | andamento | feito    drone: x500 | kopis | geral    prioridade: alta | media | baixa\n")
+           "# status: aberto | andamento | feito    drone: x500 | drone2 | geral    prioridade: alta | media | baixa\n")
     _escrever(pasta_dados() / "melhorias.yaml",
               cab + yaml.safe_dump({"melhorias": lista}, allow_unicode=True, sort_keys=False, width=200))

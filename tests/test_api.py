@@ -21,7 +21,7 @@ def cliente(tmp_path, monkeypatch):
 
 
 def test_lista_drones(cliente):
-    assert [d["id"] for d in cliente.get("/api/drones").json()] == ["x500", "kopis"]
+    assert [d["id"] for d in cliente.get("/api/drones").json()] == ["x500", "drone2"]
 
 
 def test_x500_no_limite_e_massa_por_itens(cliente):
@@ -31,7 +31,7 @@ def test_x500_no_limite_e_massa_por_itens(cliente):
 
 
 def test_pendencias_listam_estimados(cliente):
-    p = cliente.get("/api/drones/kopis").json()["analise"]["pendencias"]
+    p = cliente.get("/api/drones/drone2").json()["analise"]["pendencias"]
     itens = {x["item"] for x in p}
     assert "entre eixos do frame" in itens and "LiPo 6S" in itens
     assert not any(x["item"] == "Livox Mid-360" for x in p)   # dado de fabricante não é pendência
@@ -70,7 +70,7 @@ def test_pr_sem_github_da_409(cliente):
 
 def test_melhorias_locais(cliente):
     n = len(cliente.get("/api/melhorias").json())
-    nova = cliente.post("/api/melhorias", json={"drone": "kopis", "titulo": "Testar anel"}).json()
+    nova = cliente.post("/api/melhorias", json={"drone": "drone2", "titulo": "Testar protetor"}).json()
     assert nova["id"] == n + 1
     assert cliente.patch(f"/api/melhorias/{nova['id']}", json={"status": "feito"}).json()["status"] == "feito"
     assert cliente.post("/api/melhorias", json={"drone": "zz", "titulo": "abc"}).status_code == 422
@@ -82,8 +82,8 @@ def test_github_issues_e_pr(cliente, monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "x")
     monkeypatch.setenv("GITHUB_ORG", "FBOTDrones")
     chamadas = []
-    issue = {"number": 7, "title": "Medir anel", "state": "open", "html_url": "https://github.com/i/7",
-             "labels": [{"name": "melhoria"}, {"name": "drone:kopis"}, {"name": "prioridade:alta"}], "assignee": None}
+    issue = {"number": 7, "title": "Medir protetor", "state": "open", "html_url": "https://github.com/i/7",
+             "labels": [{"name": "melhoria"}, {"name": "drone:drone2"}, {"name": "prioridade:alta"}], "assignee": None}
 
     def falso(metodo, caminho, corpo=None):
         chamadas.append((metodo, caminho, corpo))
@@ -106,7 +106,7 @@ def test_github_issues_e_pr(cliente, monkeypatch):
     monkeypatch.setattr(gh, "_req", falso)
     assert cliente.get("/api/config").json()["github"] is True
     m = cliente.get("/api/melhorias").json()[0]
-    assert m == {"id": 7, "drone": "kopis", "titulo": "Medir anel", "prioridade": "alta", "status": "aberto",
+    assert m == {"id": 7, "drone": "drone2", "titulo": "Medir protetor", "prioridade": "alta", "status": "aberto",
                  "responsavel": "", "url": "https://github.com/i/7"}
     assert cliente.patch("/api/melhorias/7", json={"status": "feito"}).json()["status"] == "feito"
     patch = next(c for c in chamadas if c[0] == "PATCH")

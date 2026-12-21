@@ -44,7 +44,7 @@ fases:
 
   - id: 3
     nome: Pouso guiado por gestos
-    drone: kopis
+    drone: drone2
     pontuacao_max: 480
     limites: { entre_eixos_max_mm: 330, helice_max_pol: 7, protetor_obrigatorio: true }
     resumo: >
@@ -60,7 +60,7 @@ fases:
 
   - id: 4
     nome: Labirinto escuro
-    drone: kopis
+    drone: drone2
     pontuacao_max: 600
     limites: { entre_eixos_max_mm: 330, helice_max_pol: 7, protetor_obrigatorio: true }
     resumo: >
