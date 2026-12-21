@@ -1,0 +1,75 @@
+# Fases da Flying Robot League (regulamento FRL 2026).
+# Quando sair o regulamento novo, atualizem os "limites": o site recalcula as checagens sozinho.
+
+regras_gerais:
+  - Indoor, 100% autônoma; GPS/RTK e beacons externos proibidos; sem cabos
+  - Kill switch obrigatório em drones acima de 200 g
+  - Drone open-hardware dobra a pontuação (2x) em todas as fases; acumula com retorno à base (2x)
+  - Ranqueamento por fase estilo F1 (25, 18, 15, 12, 10, 8, 6, 4, 2, 1)
+  - TDP (4 a 8 páginas) + vídeo de voo autônomo, eliminatórios
+
+fases:
+  - id: 1
+    nome: Pouso nas bases
+    drone: x500
+    pontuacao_max: 480
+    limites: { massa_max_g: 4000, entre_eixos_max_mm: 500 }
+    resumo: >
+      Pousar em 6 bases. Pouso só conta com o trem de pouso inteiro na base e
+      hélices desligadas. Pousar fora da base encerra a tentativa.
+    pipeline:          # proposta inicial: ajustar ao código real
+      - Decolar e estabilizar (EKF com flow ou ZED)
+      - Detectar a base (webcam para baixo)
+      - Alinhar sobre a base (controle visual em GUIDED)
+      - Descer, pousar e desarmar
+      - Rearmar e ir para a próxima base
+    codigo: autonomia/fase1
+    status: em desenvolvimento
+
+  - id: 2
+    nome: Transporte de kits
+    drone: x500
+    pontuacao_max: 720
+    limites: { massa_max_g: 4000, entre_eixos_max_mm: 500 }
+    resumo: >
+      Transportar 3 kits (cerca de 160 g, 19,5 x 8 x 7 cm) entre bases.
+      Kits sem marcadores; proibido cabo suspenso e placa magnética.
+    pipeline:
+      - Localizar o kit
+      - Aproximar e pegar com a garra
+      - Navegar até a base de destino
+      - Soltar e conferir
+    codigo: autonomia/fase2
+    status: não iniciado
+
+  - id: 3
+    nome: Pouso guiado por gestos
+    drone: kopis
+    pontuacao_max: 480
+    limites: { entre_eixos_max_mm: 330, helice_max_pol: 7, protetor_obrigatorio: true }
+    resumo: >
+      Pousar em 6 bases guiado apenas por gestos humanos. Rastrear a pessoa
+      é proibido. Até 2 drones.
+    pipeline:
+      - Detectar o gesto
+      - Traduzir em comando de direção
+      - Executar deslocamento
+      - Pousar quando indicado
+    codigo: autonomia/fase3
+    status: não iniciado
+
+  - id: 4
+    nome: Labirinto escuro
+    drone: kopis
+    pontuacao_max: 600
+    limites: { entre_eixos_max_mm: 330, helice_max_pol: 7, protetor_obrigatorio: true }
+    resumo: >
+      Labirinto escuro de 2 x 6 x 1,5 m com janelas de 0,8 x 0,8 m.
+      Encontrar 5 QR codes de 10 cm nas paredes.
+    pipeline:
+      - Localização com Livox (LIO)
+      - Explorar o labirinto e passar pelas janelas
+      - Ler os QR codes (iluminação própria)
+      - Registrar e sair
+    codigo: autonomia/fase4
+    status: não iniciado
