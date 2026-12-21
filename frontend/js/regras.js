@@ -89,4 +89,4 @@ export function checarRegras(drone, fases, layout) {
   return r;
 }
 
-export const rotuloStatus = { ok: 'OK', falha: 'FALHA', aviso: 'ATENÇÃO', medir: 'MEDIR' };
+export const rotuloStatus = { ok: 'OK', falha: 'Falha', aviso: 'Atenção', medir: 'Medir' };
