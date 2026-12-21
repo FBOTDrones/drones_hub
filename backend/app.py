@@ -5,16 +5,20 @@ Docs: http://localhost:8000/docs
 """
 from __future__ import annotations
 
+import os
 import sys
+import time
+import urllib.parse
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import armazenamento as db
+from . import auth
 from . import github as gh
 
 try:  # instalado com: pip install -e ../drones_description
@@ -25,7 +29,7 @@ except ImportError:  # fallback: repositório irmão no workspace
     from drones_description import fisica  # type: ignore
 
 RAIZ = Path(__file__).resolve().parents[1]
-app = FastAPI(title="FBOT Drones Hub", version="0.3.0",
+app = FastAPI(title="FBOT Drones Hub", version="0.4.0",
               description="Drones, missões, layout 3D, física e integração com o GitHub da equipe de drones da FBOT.")
 
 
@@ -99,6 +103,18 @@ def _analise(d: dict, layout: dict) -> dict:
             "massa_frame_g": fisica.massa_frame(d)}
 
 
+def somente_leitura() -> bool:
+    """No site publicado (Vercel) o disco é só leitura: gravações vão para o GitHub."""
+    return bool(os.environ.get("HUB_SOMENTE_LEITURA") or os.environ.get("VERCEL"))
+
+
+Membro = Depends(auth.membro)   # rotas privadas: só membros da org quando o login está ativo
+
+
+def _autor(s: dict | None) -> str:
+    return f"\n\nEnviado pelo site por {s['login']}." if s else ""
+
+
 def _gh(fn, *a):
     try:
         return fn(*a)
@@ -116,7 +132,60 @@ def saude():
 @app.get("/api/config")
 def config():
     return {"github": gh.configurado(), "org": gh.org() or None,
-            "repo_backlog": gh.repo_backlog(), "repo_description": gh.repo_description()}
+            "repo_backlog": gh.repo_backlog(), "repo_description": gh.repo_description(),
+            "login": auth.ativo(), "somente_leitura": somente_leitura()}
+
+
+# ---------------- login ----------------
+
+@app.get("/api/eu")
+def eu(req: Request):
+    s = auth.sessao(req)
+    return {"login_ativo": auth.ativo(), "usuario": {k: s[k] for k in ("login", "nome", "avatar")} if s else None}
+
+
+@app.get("/api/auth/entrar", include_in_schema=False)
+def entrar(req: Request, volta: str = "#/"):
+    if not auth.ativo():
+        return RedirectResponse("/")
+    estado = auth.novo_estado()
+    volta = volta if volta.startswith("#/") else "#/"
+    url = "https://github.com/login/oauth/authorize?" + urllib.parse.urlencode({
+        "client_id": os.environ["GITHUB_OAUTH_CLIENT_ID"], "redirect_uri": auth.base_url(req) + "/api/auth/retorno",
+        "state": estado, "allow_signup": "false"})
+    r = RedirectResponse(url, status_code=302)
+    r.set_cookie(auth.COOKIE_ESTADO, auth.assinar({"e": estado, "v": volta, "exp": int(time.time()) + 600}),
+                 max_age=600, httponly=True, secure=auth._seguro(req), samesite="lax", path="/")
+    return r
+
+
+@app.get("/api/auth/retorno", include_in_schema=False)
+def retorno(req: Request, code: str = "", state: str = ""):
+    guardado = auth.ler(req.cookies.get(auth.COOKIE_ESTADO))
+    if not code or not guardado or guardado.get("e") != state:
+        raise HTTPException(400, "Login expirado ou inválido. Volte ao site e clique em Entrar de novo.")
+    pessoa = auth.usuario(auth.trocar_codigo(code, auth.base_url(req) + "/api/auth/retorno"))
+    if not auth.eh_membro(pessoa["login"]):
+        r = RedirectResponse("/#/sem-acesso", status_code=302)
+        r.delete_cookie(auth.COOKIE_ESTADO, path="/")
+        return r
+    agora = int(time.time())
+    r = RedirectResponse("/" + guardado.get("v", "#/"), status_code=302)
+    auth.gravar_sessao(r, req, {**pessoa, "chk": agora, "exp": agora + auth.DURACAO_S})
+    r.delete_cookie(auth.COOKIE_ESTADO, path="/")
+    return r
+
+
+@app.post("/api/auth/sair", include_in_schema=False)
+def sair():
+    r = Response(status_code=204)
+    r.delete_cookie(auth.COOKIE, path="/")
+    return r
+
+
+@app.get("/api/equipe")
+def equipe():
+    return db.equipe()
 
 
 @app.get("/api/drones")
@@ -142,15 +211,17 @@ def obter_layout(drone_id: str):
 
 
 @app.put("/api/drones/{drone_id}/layout")
-def salvar_layout(drone_id: str, corpo: Layout):
+def salvar_layout(drone_id: str, corpo: Layout, s=Membro):
     """Grava em drones_description/config/layouts/<id>.yaml (cópia local do workspace)."""
+    if somente_leitura():
+        raise HTTPException(409, "No site publicado o layout é salvo como Pull Request.")
     d = _drone_ou_404(drone_id)
     db.salvar_layout(drone_id, d["nome"], _validar(d, corpo))
     return {"salvo": True, "analise": _analise(d, _layout_completo(d))}
 
 
 @app.post("/api/drones/{drone_id}/layout/pr", status_code=201)
-def layout_como_pr(drone_id: str, corpo: LayoutPR):
+def layout_como_pr(drone_id: str, corpo: LayoutPR, s=Membro):
     """Abre um Pull Request no drones_description com o layout (precisa do GitHub configurado)."""
     if not gh.configurado():
         raise HTTPException(409, "GitHub não configurado no drones_hub (GITHUB_TOKEN e GITHUB_ORG)")
@@ -160,26 +231,26 @@ def layout_como_pr(drone_id: str, corpo: LayoutPR):
     regras = "\n".join(f"- {r['status'].upper()}: {r['nome']} ({r['detalhe']})" for r in a["regras"])
     corpo_pr = (f"{corpo.descricao}\n\n## Análise do drones_hub\n- Massa com bateria: {a['massa_com_bateria_g']} g\n"
                 f"- CG (mm): {a['inercial']['cg_mm']}\n{regras}\n\n"
-                "Depois do merge, o CI regenera URDF e o SDF do drones_simulation.")
+                "Depois do merge, o CI regenera URDF e o SDF do drones_simulation." + _autor(s))
     return _gh(gh.abrir_pr_arquivo, f"config/layouts/{drone_id}.yaml", db.texto_layout(d["nome"], comps),
-               f"feat(layout): update {drone_id} component layout", corpo_pr, f"layout/{drone_id}")
+               f"feat(layout): update {drone_id} component layout", corpo_pr, f"layout/{drone_id}" + (f"-{s['login'].lower()}" if s else ""))
 
 
 @app.post("/api/drones/{drone_id}/analise")
-def analisar_layout(drone_id: str, corpo: Layout):
+def analisar_layout(drone_id: str, corpo: Layout, s=Membro):
     d = _drone_ou_404(drone_id)
     return _analise(d, {k: v.model_dump() for k, v in corpo.componentes.items()})
 
 
 @app.get("/api/drones/{drone_id}/sim")
-def dados_simulador(drone_id: str):
+def dados_simulador(drone_id: str, s=Membro):
     d = _drone_ou_404(drone_id)
     ine = fisica.inercial(d, _layout_completo(d))
     return {**ine, "sdf_inertial": fisica.sdf_inercial(ine), "motores_mm": fisica.motores(d), "helice_pol": d.get("helice_pol")}
 
 
 @app.get("/api/drones/{drone_id}/sim/inertial.sdf", response_class=PlainTextResponse)
-def sdf(drone_id: str):
+def sdf(drone_id: str, s=Membro):
     d = _drone_ou_404(drone_id)
     return fisica.sdf_inercial(fisica.inercial(d, _layout_completo(d)))
 
@@ -190,16 +261,18 @@ def missoes():
 
 
 @app.get("/api/melhorias")
-def listar_melhorias():
+def listar_melhorias(s=Membro):
     return _gh(gh.listar_melhorias) if gh.configurado() else db.melhorias()
 
 
 @app.post("/api/melhorias", status_code=201)
-def criar_melhoria(m: MelhoriaNova):
+def criar_melhoria(m: MelhoriaNova, s=Membro):
     if m.drone != "geral" and db.drone(m.drone) is None:
         raise HTTPException(422, f"drone '{m.drone}' não existe")
     if gh.configurado():
-        return _gh(gh.criar_melhoria, m.model_dump())
+        return _gh(gh.criar_melhoria, m.model_dump(), _autor(s))
+    if somente_leitura():
+        raise HTTPException(409, "No site publicado as melhorias precisam do GitHub configurado.")
     lista = db.melhorias()
     nova = {"id": max((x.get("id", 0) for x in lista), default=0) + 1, **m.model_dump()}
     lista.append(nova)
@@ -208,9 +281,11 @@ def criar_melhoria(m: MelhoriaNova):
 
 
 @app.patch("/api/melhorias/{mid}")
-def editar_melhoria(mid: int, e: MelhoriaEdicao):
+def editar_melhoria(mid: int, e: MelhoriaEdicao, s=Membro):
     if gh.configurado():
         return _gh(gh.editar_melhoria, mid, e.model_dump())
+    if somente_leitura():
+        raise HTTPException(409, "No site publicado as melhorias precisam do GitHub configurado.")
     lista = db.melhorias()
     alvo = next((x for x in lista if x.get("id") == mid), None)
     if alvo is None:

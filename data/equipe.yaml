@@ -1,0 +1,20 @@
+# Equipe de drones da FBOT, mostrada na página pública do site.
+# Confirmem com cada pessoa antes de publicar o nome. Para tirar alguém, apague a linha.
+nome: FBOT Drones
+instituicao: NAUTEC · C3 · Universidade Federal do Rio Grande (FURG)
+historico: >
+  A categoria de drones da FBOT nasceu em 2019 e voltou em 2026 para a Flying Robot League
+  da Competição Brasileira de Robótica, com dois drones open-hardware.
+areas:
+  - nome: Gestão
+    pessoas: [Rubira, Melina]
+  - nome: Autonomia
+    pessoas: [Luis Henrique, Ivo]
+  - nome: Visão
+    pessoas: [Matheus, Theo, Othavio]
+  - nome: Garra
+    pessoas: [Diogo]
+  - nome: Impressão 3D
+    pessoas: [Piter, Enzo]
+  - nome: TDP e drone mini
+    pessoas: [Pedro, Patrick]

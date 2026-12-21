@@ -83,6 +83,11 @@ code { background: var(--s3); padding: 2px 7px; border-radius: 5px; font-size: .
 #menu a:hover, #menu a.ativo { color: var(--tinta); }
 #menu a:hover::after, #menu a.ativo::after { transform: scaleX(1); }
 
+#conta { margin-left: auto; display: flex; align-items: center; gap: .8rem; }
+.quem { display: flex; align-items: center; gap: .5rem; color: var(--suave); font-size: .92rem; }
+.quem img { width: 28px; height: 28px; border-radius: 50%; }
+.botao.fino { padding: .55rem 1rem; font-size: .88rem; }
+
 /* ---------- botões: preenchidos, pílula, sem efeito de superfície ---------- */
 .botao, .filtros button, .troca button {
   display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
@@ -217,6 +222,15 @@ td select, td input { padding: .4rem .6rem; background: var(--s1); }
 .rodape-linha a { color: var(--tinta); }
 .rodape-marca { font-family: var(--display); font-weight: 700; text-transform: uppercase; font-size: clamp(4rem, 17vw, 17rem); line-height: .78; margin: 2.5rem 0 -0.06em; color: var(--s4); white-space: nowrap; }
 
+/* equipe: áreas em colunas, nomes em texto */
+.equipe .lead { margin: 0 0 3rem; }
+.areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 6px; margin-bottom: 2rem; }
+.area { background: var(--s1); border-radius: 16px; padding: 1.3rem 1.4rem 1.4rem; }
+.area b { display: block; font-family: var(--display); font-weight: 700; font-size: 1.7rem; text-transform: uppercase; line-height: 1; margin-bottom: .8rem; }
+.area ul { list-style: none; margin: 0; padding: 0; color: var(--suave); }
+.entrar { min-height: calc(70svh - 68px); }
+.entrar .acoes { margin: 2.2rem 0 1.6rem; }
+
 /* ---------- planejador 3D ---------- */
 main.cheio { padding: 0; }
 .planejador { display: grid; grid-template-columns: 1fr 400px; height: calc(100vh - 68px); }
@@ -278,7 +292,8 @@ html.js .hero h1[data-a].visto { animation-duration: 1000ms; }
 }
 @media (max-width: 720px) {
   .topo { height: auto; flex-wrap: wrap; padding-top: .8rem; padding-bottom: .8rem; gap: .5rem 1rem; }
-  #menu { gap: 1.1rem; flex-wrap: nowrap; overflow-x: auto; width: 100%; scrollbar-width: none; }
+  #conta { order: 2; }
+  #menu { order: 3; gap: 1.1rem; flex-wrap: nowrap; overflow-x: auto; width: 100%; scrollbar-width: none; }
   #menu a { flex: none; }
   .hero { min-height: 92svh; }
   .palco { inset: 0 0 38% 0; }
