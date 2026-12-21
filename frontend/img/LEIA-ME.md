@@ -1,4 +1,6 @@
-# Logo
+# Imagens da marca
 
-Coloque aqui a logo oficial da FBOT como `logo-fbot.png` (fundo transparente, ~256 px de altura).
-Ela aparece no topo do site e como ícone da aba. Sem o arquivo, o site mostra o nome "FBOT" em texto.
+- logo-fbot.png: logotipo horizontal para fundo escuro (Drive da FBOT, pasta PNG), 96 px de altura.
+- simbolo-fbot.png: só a fênix, ícone da aba.
+
+Laranja oficial: #FE5000.

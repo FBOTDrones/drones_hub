@@ -27,7 +27,7 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
       <div id="cena"><div class="carregando-3d" id="carreg">Carregando modelos…</div>
         <div class="dica">Clique numa peça · <b>T</b> mover · <b>R</b> girar · <b>Esc</b> soltar · <b>Ctrl+S</b> salvar</div></div>
       <aside class="lateral">
-        <h1>${esc(drone.nome)}</h1>
+        <h1>${esc(drone.nome.replace(/\s*\(.*\)/, ''))}</h1>
         <div class="meta"><a href="#/drone/${drone.id}">← ficha do drone</a></div>
         <div class="botoes">
           <button class="botao principal" id="salvar">Salvar layout</button>
@@ -59,7 +59,7 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   elCena.prepend(renderer.domElement);
 
   const cena = new THREE.Scene();
-  cena.background = new THREE.Color('#0b0a09');
+  cena.background = new THREE.Color('#000000');
   const pmrem = new THREE.PMREMGenerator(renderer);
   cena.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   const sol = new THREE.DirectionalLight(0xffffff, 1.6); sol.position.set(300, 900, 500); cena.add(sol);
@@ -67,7 +67,7 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 30000);
   camera.position.set(620, 430, 680);
   const baseZ = fr.base_z_mm ?? -150;
-  const grade = new THREE.GridHelper(1400, 28, 0x4a4236, 0x221f1b);
+  const grade = new THREE.GridHelper(1400, 28, 0x3a3a3a, 0x1a1a1a);
   grade.position.y = baseZ; cena.add(grade);
   cena.add(eixos(baseZ));
 
@@ -99,7 +99,7 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
     for (const z of fr.helice_z_mm ?? [25]) {
       helices.push({ centro: [x, y, z], raio: rHel });
       const disco = new THREE.Mesh(new THREE.CircleGeometry(rHel, 64),
-        new THREE.MeshBasicMaterial({ color: 0xd9c49c, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
       disco.rotation.x = -Math.PI / 2; disco.position.copy(paraThree([x, y, z])); discos.add(disco);
     }
   }
@@ -148,9 +148,9 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
 
   // CG
   const cg = new THREE.Group();
-  cg.add(new THREE.Mesh(new THREE.SphereGeometry(7, 24, 16), new THREE.MeshBasicMaterial({ color: 0xd9c49c, depthTest: false })));
+  cg.add(new THREE.Mesh(new THREE.SphereGeometry(7, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfe5000, depthTest: false })));
   const linhaCg = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, -1, 0)]),
-    new THREE.LineDashedMaterial({ color: 0xd9c49c, dashSize: 8, gapSize: 6 }));
+    new THREE.LineDashedMaterial({ color: 0xfe5000, dashSize: 8, gapSize: 6 }));
   cg.add(linhaCg); cg.renderOrder = 10; cena.add(cg);
 
   function aplicarPose(g, l) {
@@ -221,7 +221,7 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
         <span class="meta">${comp.massa_g ?? '?'} g <span class="fonte ${esc(comp.fonte ?? 'estimado')}">${esc(comp.fonte ?? 'estimado')}</span></span></li>`).join('');
     $('#comps').querySelectorAll('li').forEach(li => li.onclick = () => selecionar(li.dataset.id));
     for (const [id, g] of Object.entries(grupos)) g.traverse(o => {
-      if (o.isMesh && o.material?.emissive) o.material.emissive.set(colisoes[id] ? 0x661111 : id === selecionado ? 0x3a2f18 : 0x000000);
+      if (o.isMesh && o.material?.emissive) o.material.emissive.set(colisoes[id] ? 0x661111 : id === selecionado ? 0x3a1800 : 0x000000);
     });
     desenharEditor();
   }
