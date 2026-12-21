@@ -1,0 +1,24 @@
+name: hub
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: drones_hub}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/drones_description
+          path: drones_description
+          token: ${{ secrets.REPOS_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip, cache-dependency-path: drones_hub/requirements-dev.txt}
+      - run: pip install -r drones_hub/requirements-dev.txt -e drones_description
+      - name: pytest
+        working-directory: drones_hub
+        run: python -m pytest -q tests
+      - name: Sintaxe do frontend
+        run: for f in drones_hub/frontend/js/*.js; do node --check "$f"; done
