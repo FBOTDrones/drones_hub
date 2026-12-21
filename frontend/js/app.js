@@ -33,7 +33,21 @@ function menu(ativo) {
   document.getElementById('menu').innerHTML = itens.map(([h, t]) => `<a href="${h}" class="${h === ativo ? 'ativo' : ''}">${esc(t)}</a>`).join('');
 }
 
+// Entrada escalonada: cada bloco da página sobe 18 px com opacidade, 70 ms depois do anterior.
+function animarEntrada() {
+  main.classList.remove('entrar');
+  [...main.children].forEach((el, i) => el.style.setProperty('--i', Math.min(i, 8)));
+  main.querySelectorAll('.grade').forEach(g => [...g.children].forEach((c, j) => c.style.setProperty('--j', Math.min(j, 10))));
+  void main.offsetWidth;   // reinicia as animações
+  main.classList.add('entrar');
+}
+
 async function rota() {
+  await renderizar();
+  animarEntrada();
+}
+
+async function renderizar() {
   if (fecharPlanejador) { fecharPlanejador(); fecharPlanejador = null; }
   main.classList.remove('cheio');
   const [, pag, id] = (location.hash.slice(1) || '/').split('/');
