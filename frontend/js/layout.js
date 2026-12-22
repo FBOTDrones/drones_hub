@@ -5,10 +5,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import yaml from 'js-yaml';
 import { checarRegras, massaTotal, centroDeMassa, rotuloStatus } from './regras.js';
-import { api, esc, invalidar } from './app.js';
+import { api, esc, invalidar, virgula } from './app.js';
+import { estudio } from './vitrine.js';
 
 const rad = THREE.MathUtils.degToRad, deg = THREE.MathUtils.radToDeg;
 const paraThree = ([x, y, z]) => new THREE.Vector3(x, z, -y);
@@ -23,32 +24,33 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   const layout = structuredClone(dados.layout);
   let alterado = false;
 
+  const publicado = !!config.somente_leitura;      // no site publicado, salvar abre um Pull Request
   container.innerHTML = `<div class="planejador">
-      <div id="cena"><div class="carregando-3d" id="carreg">Carregando modelos…</div>
-        <div class="dica">Clique numa peça · <b>T</b> mover · <b>R</b> girar · <b>Esc</b> soltar · <b>Ctrl+S</b> salvar</div></div>
+      <div id="cena"><div class="carregando-3d" id="carreg">Carregando as peças…</div>
+        <div class="vistas">
+          <div class="grupo" role="group" aria-label="Vista">${[['3d', '3D'], ['cima', 'Cima'], ['lado', 'Lado'], ['frente', 'Frente']].map(([v, t]) => `<button type="button" data-vista="${v}" aria-pressed="${v === '3d'}">${t}</button>`).join('')}</div>
+          <div class="grupo" role="group" aria-label="Mostrar"><button type="button" id="discos" aria-pressed="true">Área das hélices</button><button type="button" id="envelope" aria-pressed="false">Caixas</button></div>
+        </div>
+        <div class="dica">Clique numa peça e arraste. <b>T</b> move, <b>R</b> gira, <b>Esc</b> solta, <b>Ctrl+S</b> salva</div></div>
       <aside class="lateral">
-        <h1>${esc(drone.nome.replace(/\s*\(.*\)/, ''))}</h1>
-        <div class="meta"><a href="#/drone/${drone.id}">← ficha do drone</a></div>
+        <a class="voltar" href="#/drone/${drone.id}">Voltar à ficha</a>
+        <h1>${esc(drone.nome.replace(/\s*\(.*\)/, '').replace('Holybro ', ''))}</h1>
         <div class="botoes">
-          <button class="botao principal" id="salvar">Salvar layout</button>
-          <button class="botao" id="desfazer">Desfazer mudanças</button>
-          <button class="botao" id="topo">Vista de cima</button>
-          <button class="botao" id="lado">Vista lateral</button>
-          <button class="botao" id="envelope">Envelopes</button>
-          <button class="botao" id="baixar">Baixar YAML</button>
-          <button class="botao" id="pr" hidden>Abrir PR no GitHub</button>
+          <button class="botao principal" id="salvar">${publicado ? 'Enviar para revisão' : 'Salvar layout'}</button>
+          <button class="botao" id="desfazer">Desfazer</button>
         </div>
-        <div class="snap">
-          <label>Grade <select id="snapGrade"><option value="0">livre</option><option value="1">1 mm</option><option value="5" selected>5 mm</option><option value="10">10 mm</option></select></label>
-          <label>Giro <select id="snapRot"><option value="0">livre</option><option value="15" selected>15°</option><option value="45">45°</option><option value="90">90°</option></select></label>
-          <label><input type="checkbox" id="snapSup" checked> Encaixar em superfícies</label>
-          <label><input type="checkbox" id="snapCentro" checked> Alinhar ao eixo central</label>
-        </div>
-        <p class="meta" id="estado"></p>
-        <h2>Resumo</h2><div class="resumo" id="resumo"></div>
-        <h2>Regulamento</h2><ul class="lista-regras" id="regras"></ul>
-        <h2>Componentes</h2><ul class="comps" id="comps"></ul>
+        <p class="meta" id="estado" role="status"></p>
         <div id="editor"></div>
+        <div class="resumo" id="resumo"></div>
+        <h2>Regulamento</h2><ul class="lista-regras" id="regras"></ul>
+        <h2>Peças</h2><ul class="comps" id="comps"></ul>
+        <details><summary>Encaixe e arquivo</summary><div class="ajustes">
+          <label>Passo do movimento <select id="snapGrade"><option value="0">livre</option><option value="1">1 mm</option><option value="5" selected>5 mm</option><option value="10">10 mm</option></select></label>
+          <label>Passo do giro <select id="snapRot"><option value="0">livre</option><option value="15" selected>15°</option><option value="45">45°</option><option value="90">90°</option></select></label>
+          <label>Encostar em superfícies <input type="checkbox" id="snapSup" checked></label>
+          <label>Alinhar ao eixo central <input type="checkbox" id="snapCentro" checked></label>
+          <div class="acoes" style="margin:0"><button class="botao fino" id="baixar">Baixar YAML</button><button class="botao fino" id="pr" hidden>Enviar para revisão</button></div>
+        </div></details>
       </aside></div>`;
 
   // ---------- cena ----------
@@ -59,27 +61,27 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   elCena.prepend(renderer.domElement);
 
   const cena = new THREE.Scene();
-  cena.background = new THREE.Color('#000000');
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  cena.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  cena.background = new THREE.Color('#e3e4e4');
+  const luz = estudio(renderer);
+  cena.environment = luz.texture;
   const sol = new THREE.DirectionalLight(0xffffff, 1.6); sol.position.set(300, 900, 500); cena.add(sol);
 
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 30000);
   camera.position.set(620, 430, 680);
   const baseZ = fr.base_z_mm ?? -150;
-  const grade = new THREE.GridHelper(1400, 28, 0x3a3a3a, 0x1a1a1a);
+  const grade = new THREE.GridHelper(1400, 28, 0xb4b7b8, 0xcfd1d1);
   grade.position.y = baseZ; cena.add(grade);
   cena.add(eixos(baseZ));
 
   const orbita = new OrbitControls(camera, renderer.domElement);
-  orbita.target.set(0, 0, 0); orbita.enableDamping = true; orbita.update();
+  orbita.target.set(0, -40, 0); orbita.enableDamping = true; orbita.update();
 
   const gizmo = new TransformControls(camera, renderer.domElement);
   gizmo.setTranslationSnap(5); gizmo.setRotationSnap(rad(15)); gizmo.setSize(0.8);
   cena.add(gizmo);
   gizmo.addEventListener('dragging-changed', e => { orbita.enabled = !e.value; });
 
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   let pendentes = 0;
   const fimCarga = () => { if (--pendentes <= 0) container.querySelector('#carreg')?.remove(); };
   function carregar(caminho, ok, falha) {
@@ -99,7 +101,7 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
     for (const z of fr.helice_z_mm ?? [25]) {
       helices.push({ centro: [x, y, z], raio: rHel });
       const disco = new THREE.Mesh(new THREE.CircleGeometry(rHel, 64),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ color: 0x131315, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
       disco.rotation.x = -Math.PI / 2; disco.position.copy(paraThree([x, y, z])); discos.add(disco);
     }
   }
@@ -198,28 +200,28 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   function atualizar() {
     for (const [id, g] of Object.entries(grupos)) layout[id] = lerPose(g);
     alterado = JSON.stringify(layout) !== JSON.stringify(salvo);
-    $('#estado').innerHTML = (alterado ? '<span style="color:var(--aviso)">Alterações não salvas</span>' : 'Layout igual ao salvo')
-      + (ultimoEncaixe && selecionado ? ` · encaixe: <b>${esc(ultimoEncaixe)}</b>` : '');
+    $('#estado').innerHTML = (alterado ? '<span style="color:var(--aviso)">Há mudanças não salvas</span>' : 'Tudo salvo')
+      + (ultimoEncaixe && selecionado ? `. Encostado em <b>${esc(ultimoEncaixe)}</b>` : '');
     colisoes = calcularColisoes();
     const c = centroDeMassa(drone, layout);
     cg.position.copy(paraThree([c.x, c.y, c.z]));
     linhaCg.geometry.setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, baseZ - c.z, 0)]); linhaCg.computeLineDistances();
     const ms = massaTotal(drone, { semBateria: true }), mc = massaTotal(drone);
+    const n = (v, c = 0) => v.toLocaleString('pt-BR', { maximumFractionDigits: c });
     $('#resumo').innerHTML = `
-      <div><b>${ms.total} g</b><span>sem bateria${ms.faltando.length ? ' (incompleta)' : ''}</span></div>
-      <div><b>${mc.total} g</b><span>com bateria</span></div>
-      <div><b>${c.horizontal.toFixed(1)} mm</b><span>CG fora do centro</span></div>
-      <div><b>${c.x.toFixed(0)} / ${c.y.toFixed(0)} / ${c.z.toFixed(0)}</b><span>CG x / y / z (mm)</span></div>`;
+      <div><b>${n(ms.total)} g</b><span>sem bateria${ms.faltando.length ? ', incompleta' : ''}</span></div>
+      <div><b>${n(mc.total)} g</b><span>com bateria${mc.faltando.length ? ', incompleta' : ''}</span></div>
+      <div><b>${n(c.horizontal, 1)} mm</b><span>CG fora do centro</span></div>
+      <div><b>${n(c.z)} mm</b><span>altura do CG</span></div>`;
     const regras = checarRegras(drone, fases, layout);
     const nCol = Object.keys(colisoes).length;
-    regras.push({ nome: 'Sem conflito de espaço', status: nCol ? 'falha' : 'ok', detalhe: nCol ? `${nCol} componente(s) em conflito` : 'nenhum' });
-    $('#regras').innerHTML = regras.map(r => `<li><span class="selo ${r.status}">${rotuloStatus[r.status]}</span><span><b>${esc(r.nome)}</b><br><span class="meta">${esc(r.detalhe)}</span></span></li>`).join('');
-    $('#comps').innerHTML = (drone.componentes ?? []).map(comp => `<li data-id="${comp.id}" class="${selecionado === comp.id ? 'sel' : ''} ${colisoes[comp.id] ? 'colide' : ''}"
-        title="${colisoes[comp.id] ? 'Conflito: ' + esc(colisoes[comp.id].join(', ')) : ''}">
-        <span class="cor" style="background:${esc(comp.cor ?? '#888')}"></span>
-        <span>${esc(comp.nome)}${colisoes[comp.id] ? ' ⚠' : ''}</span>
-        <span class="meta">${comp.massa_g ?? '?'} g <span class="fonte ${esc(comp.fonte ?? 'estimado')}">${esc(comp.fonte ?? 'estimado')}</span></span></li>`).join('');
-    $('#comps').querySelectorAll('li').forEach(li => li.onclick = () => selecionar(li.dataset.id));
+    regras.push({ nome: 'Peças sem conflito', status: nCol ? 'falha' : 'ok', detalhe: nCol ? `${nCol} em conflito` : 'nenhuma se encosta' });
+    $('#regras').innerHTML = regras.map(r => `<li><span class="selo ${r.status}"><span><b>${esc(r.nome)}</b><br><span class="meta">${rotuloStatus[r.status]}: ${esc(virgula(r.detalhe))}</span></span></span></li>`).join('');
+    $('#comps').innerHTML = (drone.componentes ?? []).map(comp => `<li class="${selecionado === comp.id ? 'sel' : ''} ${colisoes[comp.id] ? 'colide' : ''}">
+        <button type="button" data-id="${comp.id}" aria-pressed="${selecionado === comp.id}"${colisoes[comp.id] ? ` title="Conflito com ${esc(colisoes[comp.id].join(', '))}"` : ''}>
+        <span>${esc(comp.nome)}</span><span class="meta">${colisoes[comp.id] ? 'conflito' : comp.massa_g == null ? 'a pesar' : `${n(comp.massa_g, 1)} g`}</span></button></li>`).join('');
+    $('#comps').querySelectorAll('button').forEach(b => b.onclick = () => selecionar(b.dataset.id === selecionado ? null : b.dataset.id));
+    $('#salvar').disabled = !alterado; $('#desfazer').disabled = !alterado;
     for (const [id, g] of Object.entries(grupos)) g.traverse(o => {
       if (o.isMesh && o.material?.emissive) o.material.emissive.set(colisoes[id] ? 0x661111 : id === selecionado ? 0x3a1800 : 0x000000);
     });
@@ -230,10 +232,10 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
     if (!selecionado) { $('#editor').innerHTML = ''; return; }
     const l = layout[selecionado];
     const campo = (rot, i, txt) => `<label>${txt}<input type="number" step="${rot ? 15 : 5}" data-t="${rot ? 'rot' : 'pos'}" data-i="${i}" value="${(rot ? l.rot : l.pos)[i]}"></label>`;
-    $('#editor').innerHTML = `<h2>${esc(nomeDe(selecionado))}</h2>
-      <div class="editor">${campo(0, 0, 'x (mm)')}${campo(0, 1, 'y (mm)')}${campo(0, 2, 'z (mm)')}
-      ${campo(1, 0, 'rot x (°)')}${campo(1, 1, 'rot y (°)')}${campo(1, 2, 'rot z (°)')}</div>
-      ${colisoes[selecionado] ? `<p class="meta" style="color:var(--falha)">Conflito: ${esc(colisoes[selecionado].join(', '))}</p>` : ''}`;
+    $('#editor').innerHTML = `<h2>${esc(nomeDe(selecionado).replace(/\s*\(.*?\)/g, ''))}</h2>
+      <div class="editor">${campo(0, 0, 'x, frente')}${campo(0, 1, 'y, esquerda')}${campo(0, 2, 'z, cima')}
+      ${campo(1, 0, 'giro x')}${campo(1, 1, 'giro y')}${campo(1, 2, 'giro z')}</div>
+      ${colisoes[selecionado] ? `<p class="meta" style="color:var(--falha);margin:.8rem 0 0">Conflito com ${esc(colisoes[selecionado].join(', '))}</p>` : ''}`;
     $('#editor').querySelectorAll('input').forEach(inp => inp.onchange = () => {
       const v = Number(inp.value); if (!Number.isFinite(v)) return;
       layout[selecionado][inp.dataset.t][Number(inp.dataset.i)] = v;
@@ -309,30 +311,30 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   async function salvar() {
     $('#salvar').disabled = true; $('#estado').textContent = 'Salvando…';
     try {
-      const r = await api(`/drones/${drone.id}/layout`, { method: 'PUT', body: { componentes: layout } });
+      await api(`/drones/${drone.id}/layout`, { method: 'PUT', body: { componentes: layout } });
       Object.assign(salvo, structuredClone(layout)); invalidar();
       atualizar();
-      $('#estado').innerHTML = `<span style="color:var(--ok)">Salvo em data/layouts/${drone.id}.yaml</span> · massa ${r.analise.inercial.massa_kg} kg`;
+      $('#estado').innerHTML = `<span style="color:var(--ok)">Layout salvo.</span>`;
     } catch (e) { $('#estado').innerHTML = `<span style="color:var(--falha)">Erro ao salvar: ${esc(e.message)}</span>`; }
-    $('#salvar').disabled = false;
+    $('#salvar').disabled = !alterado;
   }
 
   // No site publicado (somente leitura) salvar = abrir Pull Request no drones_description.
   async function abrirPR() {
-    const descricao = prompt('Descreva a mudança de layout (vai no Pull Request):', '');
+    const descricao = prompt('O que mudou no layout? O texto vai no Pull Request.', '');
     if (descricao === null) return;
-    $('#estado').textContent = 'Abrindo Pull Request…';
+    $('#estado').textContent = 'Enviando…';
     try {
       const r = await api(`/drones/${drone.id}/layout/pr`, { method: 'POST', body: { componentes: layout, descricao } });
       Object.assign(salvo, structuredClone(layout)); atualizar();
-      $('#estado').innerHTML = `<span style="color:var(--ok)">PR #${r.numero} aberto.</span> Depois do merge o site atualiza sozinho. <a href="${esc(r.url)}" target="_blank" rel="noopener">Ver no GitHub</a>`;
+      $('#estado').innerHTML = `<span style="color:var(--ok)">Enviado como PR #${r.numero}.</span> Quando for aprovado, o site atualiza sozinho. <a href="${esc(r.url)}" target="_blank" rel="noopener">Ver no GitHub</a>`;
     } catch (e) { $('#estado').innerHTML = `<span style="color:var(--falha)">Erro: ${esc(e.message)}</span>`; }
   }
   const salvarAgora = () => (config.somente_leitura ? abrirPR() : salvar());
 
   function teclas(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); salvarAgora(); return; }
-    if (e.target.tagName === 'INPUT') return;
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (alterado) salvarAgora(); return; }
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if (e.key === 't' || e.key === 'T') gizmo.setMode('translate');
     if (e.key === 'r' || e.key === 'R') gizmo.setMode('rotate');
     if (e.key === 'Escape') selecionar(null);
@@ -341,25 +343,25 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   const avisoSair = e => { if (alterado) { e.preventDefault(); e.returnValue = ''; } };
   window.addEventListener('beforeunload', avisoSair);
 
-  $('#salvar').onclick = salvar;
+  $('#salvar').onclick = salvarAgora;
   $('#snapGrade').onchange = e => { snap.grade = Number(e.target.value); gizmo.setTranslationSnap(snap.grade || null); };
   $('#snapRot').onchange = e => { const v = Number(e.target.value); gizmo.setRotationSnap(v ? rad(v) : null); };
   $('#snapSup').onchange = e => { snap.sup = e.target.checked; };
   $('#snapCentro').onchange = e => { snap.centro = e.target.checked; };
-  if (config.github) { $('#pr').hidden = false; $('#pr').onclick = abrirPR; }
-  if (config.somente_leitura) {
-    $('#salvar').hidden = true;
-    $('#pr').classList.add('principal'); $('#pr').textContent = 'Salvar como Pull Request';
-    $('#pr').parentElement.prepend($('#pr'));
-  }
+  if (config.github && !publicado) { $('#pr').hidden = false; $('#pr').onclick = abrirPR; }
   $('#desfazer').onclick = () => {
     for (const c of drone.componentes ?? []) { layout[c.id] = structuredClone(salvo[c.id]); aplicarPose(grupos[c.id], layout[c.id]); }
-    atualizar();
+    ultimoEncaixe = ''; atualizar();
   };
-  $('#topo').onclick = () => { camera.position.set(0, 1100, 0.01); orbita.target.set(0, 0, 0); };
-  $('#lado').onclick = () => { camera.position.set(0, 0, 1100); orbita.target.set(0, 0, 0); };
-  $('#envelope').onclick = () => {
-    mostrarEnvelope = !mostrarEnvelope;
+  const VISTAS = { '3d': [620, 430, 680], cima: [0, 1250, 0.01], lado: [0, 0, 1250], frente: [1250, 0, 0.01] };
+  container.querySelectorAll('[data-vista]').forEach(b => b.onclick = () => {
+    container.querySelectorAll('[data-vista]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    camera.position.set(...VISTAS[b.dataset.vista]); orbita.target.set(0, b.dataset.vista === '3d' ? -40 : 0, 0);
+  });
+  orbita.addEventListener('start', () => container.querySelectorAll('[data-vista]').forEach(x => x.setAttribute('aria-pressed', 'false')));
+  $('#discos').onclick = e => { discos.visible = !discos.visible; e.currentTarget.setAttribute('aria-pressed', discos.visible); };
+  $('#envelope').onclick = e => {
+    mostrarEnvelope = !mostrarEnvelope; e.currentTarget.setAttribute('aria-pressed', mostrarEnvelope);
     for (const env of envelopes) env.visible = mostrarEnvelope || env.parent.children.length === 1;
   };
   $('#baixar').onclick = () => {
@@ -378,12 +380,13 @@ export function abrirPlanejador(container, dados, fases, config = {}) {
   atualizar();
   window.__planejador = { aplicarSnap, selecionar, layout, grupos, aplicarPose, atualizar };  // usado nos testes
 
-  return function fechar() {
-    if (alterado && !confirm('Há alterações não salvas no layout. Sair mesmo assim?')) { /* segue: a rota já mudou */ }
+  const podeSair = () => !alterado || confirm('Há mudanças não salvas no layout. Sair mesmo assim?');
+  function fechar() {
     cancelAnimationFrame(quadro); obs.disconnect();
     window.removeEventListener('keydown', teclas); window.removeEventListener('beforeunload', avisoSair);
-    gizmo.dispose(); orbita.dispose(); pmrem.dispose(); renderer.dispose();
-  };
+    gizmo.dispose(); orbita.dispose(); luz.dispose(); renderer.dispose();
+  }
+  return { fechar, podeSair };
 }
 
 function eixos(baseZ) {

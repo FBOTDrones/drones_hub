@@ -119,5 +119,12 @@ def test_github_issues_e_pr(cliente, monkeypatch):
 
 
 def test_modelos_e_front(cliente):
-    assert "meshes/gerado/x500/frame.glb" in cliente.get("/api/modelos").json()
+    modelos = cliente.get("/api/modelos").json()
+    frame = next(d for d in cliente.get("/api/drones").json() if d["id"] == "x500")["frame"]["modelo"]
+    assert frame in modelos
     assert cliente.get("/").status_code == 200
+
+
+def test_cache_dos_arquivos(cliente):
+    assert "s-maxage" in cliente.get("/static/js/app.js").headers["cache-control"]
+    assert cliente.get("/").headers["cache-control"] == "no-cache"

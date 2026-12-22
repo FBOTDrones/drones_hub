@@ -301,6 +301,22 @@ def listar_modelos():
     return sorted(str(p.relative_to(base)).replace("\\", "/") for p in (base / "meshes").rglob("*.glb"))
 
 
+@app.middleware("http")
+async def cache_dos_arquivos(request: Request, call_next):
+    """Modelos e arquivos do site ficam na CDN da Vercel até o próximo deploy (cada deploy zera a CDN).
+    No navegador, os modelos valem 1 h; código e estilo são sempre revalidados, para ninguém ver versão velha."""
+    r = await call_next(request)
+    caminho = request.url.path
+    if r.status_code in (200, 304):
+        if caminho.startswith("/meshes/") or caminho.startswith("/static/vendor/"):
+            r.headers["Cache-Control"] = "public, max-age=3600, s-maxage=31536000"
+        elif caminho.startswith("/static/"):
+            r.headers["Cache-Control"] = "public, max-age=0, must-revalidate, s-maxage=31536000"
+        elif caminho == "/":
+            r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
 app.mount("/meshes", StaticFiles(directory=db.pasta_description() / "meshes", check_dir=False), name="meshes")
 app.mount("/static", StaticFiles(directory=RAIZ / "frontend"), name="static")
 
