@@ -4,6 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FBOT Drones</title>
+  <meta name="description" content="Equipe de drones autônomos da FBOT (NAUTEC, FURG) na Flying Robot League.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="FBOT Drones">
+  <meta property="og:description" content="Equipe de drones autônomos da FBOT (NAUTEC, FURG) na Flying Robot League.">
+  <meta property="og:image" content="https://drones-hub.vercel.app/static/img/og.jpg">
+  <meta property="og:type" content="website">
   <script>document.documentElement.classList.add('js')</script>
   <link rel="icon" href="/static/img/simbolo-fbot.png">
   <link rel="preload" href="/static/vendor/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -19,15 +25,23 @@
   </script>
 </head>
 <body>
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
   <header class="topo">
-    <a class="marca" href="#/" aria-label="FBOT Drones, início">
-      <img src="/static/img/logo-fbot.png" alt="FBOT" width="68" height="30" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
-      <b hidden>FBOT</b> <span>Drones</span>
-    </a>
-    <nav id="menu" aria-label="Principal"></nav>
-    <div id="conta"></div>
+    <div class="wrap topo-linha">
+      <a class="marca" href="#/" aria-label="FBOT Drones, início">
+        <img src="/static/img/logo-fbot.png" alt="FBOT" width="64" height="28"> <span>Drones</span>
+      </a>
+      <nav id="menu" aria-label="Principal"></nav>
+      <div id="conta"></div>
+    </div>
   </header>
-  <main id="conteudo"><div class="wrap cab"><p class="carregando">Carregando…</p></div></main>
+  <main id="conteudo" tabindex="-1"><div class="wrap cab"><p class="sub">Carregando…</p></div></main>
+  <footer class="rodape">
+    <div class="wrap rodape-linha">
+      <span>FBOT Drones, NAUTEC, C3, FURG. Rio Grande, RS</span>
+      <span class="rodape-links"><a href="https://github.com/FBOTDrones" target="_blank" rel="noopener">GitHub</a><a href="/docs">API</a></span>
+    </div>
+  </footer>
   <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

@@ -1,13 +1,21 @@
-import { rotuloStatus } from './regras.js';
+import { limitesDoDrone, massaFrame, massaTotal, rotuloStatus } from './regras.js';
 
 const main = document.getElementById('conteudo');
 let limpar = [];          // funções que liberam o que a página abriu (WebGL, planejador)
+let podeSair = null;      // o planejador avisa quando há mudança não salva
+let rotaAtual = location.hash;
 let cache = { drones: null, missoes: null, config: null, eu: null, equipe: null, detalhes: {} };
 const PRIVADAS = ['drone', 'layout', 'melhorias'];   // pedem login no site publicado
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const selo = (status, texto) => `<span class="selo ${esc(status)}">${esc(texto ?? rotuloStatus[status] ?? status)}</span>`;
-const seloFase = s => selo(s === 'não iniciado' ? 'falha' : s === 'pronto' ? 'ok' : 'aviso', s);
+const estadoFase = { 'pronto': 'ok', 'em desenvolvimento': 'aviso', 'não iniciado': 'neutro' };
+const seloFase = s => selo(estadoFase[s] ?? 'neutro', s[0].toUpperCase() + s.slice(1));
+const ROTULO = { alta: 'Alta', media: 'Média', baixa: 'Baixa', aberto: 'Aberta', andamento: 'Em andamento', feito: 'Feita', geral: 'Geral', todos: 'Todas' };
+const nf = (v, casas = 0) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: casas, minimumFractionDigits: casas });
+export const virgula = t => String(t ?? '').replace(/(\d)\.(\d)/g, '$1,$2');
+const semParenteses = t => String(t ?? '').replace(/\s*\(.*?\)/g, '');
+const fonte = f => `<span class="fonte ${esc(f ?? 'estimado')}">${esc(f ?? 'estimado')}</span>`;
 
 export async function api(caminho, opcoes = {}) {
   const r = await fetch(`/api${caminho}`, {
@@ -36,15 +44,14 @@ async function base() {
 const detalhe = async id => (cache.detalhes[id] ??= await api(`/drones/${id}`));
 export function invalidar() {
   cache = { ...cache, drones: null, missoes: null, detalhes: {} };
-  import('./vitrine.js').then(v => v.esquecer());   // renders refletem o layout novo
+  import('./vitrine.js').then(v => v.esquecer());   // o palco remonta com o layout novo
 }
 
-const nomeCurto = d => d.nome.replace(/\s*\(.*\)/, '');
+const nomeCurto = d => semParenteses(d.nome).replace('Holybro ', '');
 const nomeDrone = id => { const d = cache.drones.find(x => x.id === id); return d ? nomeCurto(d) : id; };
 
 function menu(ativo) {
-  const itens = [['#/', 'Início'], ...(cache.drones ?? []).map(d => [`#/drone/${d.id}`, nomeCurto(d).replace('Holybro ', '')]),
-    ['#/missoes', 'Fases'], ['#/melhorias', 'Melhorias'], ['/docs', 'API']];
+  const itens = [...(cache.drones ?? []).map(d => [`#/drone/${d.id}`, nomeCurto(d)]), ['#/missoes', 'Fases'], ['#/melhorias', 'Melhorias']];
   document.getElementById('menu').innerHTML = itens.map(([h, t]) =>
     `<a href="${h}"${h === ativo ? ' class="ativo" aria-current="page"' : ''}>${esc(t)}</a>`).join('');
   const conta = document.getElementById('conta'), u = cache.eu?.usuario;
@@ -59,31 +66,33 @@ const urlEntrar = (volta = location.hash || '#/') => `/api/auth/entrar?volta=${e
 const precisaEntrar = pag => cache.config?.login && !cache.eu?.usuario && PRIVADAS.includes(pag);
 
 // ---------- entrada das seções ----------
-// Cada [data-a] sobe 24 px com opacidade quando entra na tela, em sequência dentro da sua seção.
-// O estado escondido só existe com JS (html.js), então sem script o conteúdo aparece normal.
+// Cada [data-a] sobe 16 px quando entra na tela. O estado escondido só existe com JS (html.js).
 let observador = null;
 function animarEntrada() {
   observador?.disconnect();
-  main.querySelectorAll('section, header.cab, .planejador').forEach(sec =>
-    sec.querySelectorAll('[data-a]').forEach((el, i) => el.style.setProperty('--i', Math.min(i, 8))));
-  observador = new IntersectionObserver(es => es.forEach(e => {
-    if (e.isIntersecting) { e.target.classList.add('visto'); observador.unobserve(e.target); }
-  }), { rootMargin: '0px 0px -8% 0px' });
+  observador = new IntersectionObserver(es => es.filter(e => e.isIntersecting).forEach((e, i) => {
+    e.target.style.setProperty('--i', Math.min(i, 6)); e.target.classList.add('visto'); observador.unobserve(e.target);
+  }), { rootMargin: '0px 0px -6% 0px' });
   main.querySelectorAll('[data-a]').forEach(el => observador.observe(el));
 }
 
+const TITULOS = { missoes: 'Fases', melhorias: 'Melhorias', entrar: 'Entrar', 'sem-acesso': 'Sem acesso' };
 async function rota() {
+  if (podeSair && !podeSair()) { history.replaceState(null, '', rotaAtual || '#/'); return; }
+  podeSair = null; rotaAtual = location.hash;
   limpar.forEach(f => f()); limpar = [];
   main.className = '';
   const [, pag, id] = (location.hash.slice(1) || '/').split('/');
   try {
     await base();
     menu(pag === 'layout' ? `#/drone/${id}` : pag === 'missao' ? '#/missoes' : pag ? `#/${pag}${pag === 'drone' ? '/' + id : ''}` : '#/');
+    const sub = pag === 'drone' || pag === 'layout' ? nomeDrone(id) : pag === 'missao' ? `Fase ${id}` : TITULOS[pag];
+    document.title = sub ? `${sub} | FBOT Drones` : 'FBOT Drones';
     window.scrollTo(0, 0);
     if (precisaEntrar(pag)) paginaEntrar(location.hash);
     else if (pag === 'entrar') paginaEntrar('#/');
     else if (pag === 'sem-acesso') paginaSemAcesso();
-    else if (!pag) await inicio();
+    else if (!pag) inicio();
     else if (pag === 'drone') await paginaDrone(id);
     else if (pag === 'missoes') paginaMissoes();
     else if (pag === 'missao') paginaMissao(Number(id));
@@ -92,271 +101,319 @@ async function rota() {
       const dados = await api(`/drones/${id}`);
       main.className = 'cheio';
       const { abrirPlanejador } = await import('./layout.js');
-      limpar.push(abrirPlanejador(main, dados, cache.missoes.fases ?? [], cache.config ?? {}));
-    } else main.innerHTML = '<div class="wrap cab"><p class="erro">Página não encontrada.</p></div>';
+      const p = abrirPlanejador(main, dados, cache.missoes.fases ?? [], cache.config ?? {});
+      podeSair = p.podeSair; limpar.push(p.fechar);
+    } else main.innerHTML = '<div class="wrap cab"><h1>Página não encontrada</h1><p class="sub"><a href="#/">Voltar ao início</a></p></div>';
   } catch (e) {
-    main.innerHTML = `<div class="wrap cab"><p class="erro">Erro: ${esc(e.message)}\n\nO backend está rodando? (iniciar.bat ou uvicorn backend.app:app)</p></div>`;
+    main.innerHTML = `<div class="wrap cab"><h1>Não carregou</h1><p class="sub">${esc(e.message)}</p>
+      <div class="acoes"><button type="button" class="botao" onclick="location.reload()">Tentar de novo</button></div></div>`;
   }
+  document.body.classList.toggle('sem-rodape', main.className === 'cheio');
   animarEntrada();
 }
 
-// ---------- peças reutilizadas ----------
-function palcoAoVivo(el, id) {
-  return detalhe(id).then(dados => import('./vitrine.js').then(v => {
-    if (!el.isConnected) return;
-    el.innerHTML = '';
-    limpar.push(v.aoVivo(el, dados));
-  }));
+// ---------- palco do drone ----------
+// O pôster aparece na hora e fica no lugar se o navegador não tiver WebGL.
+const poster = id => `/static/img/palco/${id}.webp`;
+async function ligarPalco(el, id, opcoes) {
+  try {
+    const [v, dados] = await Promise.all([import('./vitrine.js'), detalhe(id)]);
+    if (!el.isConnected) return null;
+    const p = v.abrirPalco(el, opcoes);
+    limpar.push(() => p.parar());
+    p.deslocar(...(opcoes?.desvio?.() ?? [0, 0]));
+    await p.trocar(dados);
+    el.classList.add('pronto');
+    return p;
+  } catch (e) { console.warn('Palco 3D indisponível:', e); el.classList.add('sem3d'); return null; }
 }
-function preencherFotos() {
-  main.querySelectorAll('img[data-foto]').forEach(async img => {
-    const v = await import('./vitrine.js');
-    const dados = await detalhe(img.dataset.foto);
-    const pequeno = img.classList.contains('icone');
-    img.src = await v.foto(dados, pequeno ? { largura: 96, altura: 96, vista: 'cima' } : { largura: 960, altura: 640 });
-    img.classList.add('pronto');
+const listaPecas = d => `<ul class="pecas">${[{ id: 'frame', nome: 'Frame, motores e hélices', massa_g: massaFrame(d) }, ...(d.componentes ?? [])].map(c =>
+  `<li><button type="button" data-peca="${esc(c.id)}"><span>${esc(semParenteses(c.nome))}</span><span>${c.massa_g == null ? 'a pesar' : `${nf(c.massa_g)} g`}</span></button></li>`).join('')}</ul>`;
+function ligarPecas(raiz, pegarPalco) {
+  let fixa = null;
+  const mostrar = id => {
+    pegarPalco()?.destacar(id);
+    raiz.querySelectorAll('[data-peca]').forEach(b => b.classList.toggle('ativa', b.dataset.peca === id));
+  };
+  raiz.querySelectorAll('[data-peca]').forEach(b => {
+    const id = b.dataset.peca;
+    b.onpointerenter = e => { if (e.pointerType === 'mouse') mostrar(id); };
+    b.onpointerleave = e => { if (e.pointerType === 'mouse') mostrar(fixa); };
+    b.onfocus = () => { if (b.matches(':focus-visible')) mostrar(id); };
+    b.onblur = () => mostrar(fixa);
+    b.onclick = () => { fixa = fixa === id ? null : id; mostrar(fixa); };
   });
 }
-const linhaFase = f => `<a class="linha" href="#/missao/${f.id}" data-a>
+const linhaFase = (f, resumo) => `<li data-a><a class="linha" href="#/missao/${f.id}">
     <span class="l-titulo"><span class="l-num">Fase ${f.id}</span>${esc(f.nome)}</span>
     <span class="l-meta">${esc(nomeDrone(f.drone))}</span>
-    <span class="l-meta num">${f.pontuacao_max} pts</span>
-    <span class="l-fim">${seloFase(f.status)}</span></a>`;
-const rodape = () => `<footer class="rodape">
-    <div class="wrap rodape-linha"><span>NAUTEC · C3 · FURG, Rio Grande</span>
-      <span><a href="https://github.com/FBOTDrones" target="_blank" rel="noopener">GitHub FBOTDrones</a> · <a href="/docs">API</a></span></div>
-    <div class="wrap"><p class="rodape-marca" aria-hidden="true">FBOT Drones</p></div></footer>`;
+    <span class="l-meta num">${nf(f.pontuacao_max)} pts</span>
+    ${seloFase(f.status)}${resumo ? `<span class="l-resumo">${esc(f.resumo)}</span>` : ''}</a></li>`;
 
 function secaoEquipe() {
   const e = cache.equipe;
   if (!e?.areas?.length) return '';
-  return `<section class="wrap secao equipe">
-      <h2 data-a>A equipe</h2>
-      ${e.historico ? `<p class="lead" data-a>${esc(e.historico)}</p>` : ''}
-      <div class="areas">${e.areas.map(a => `<div class="area" data-a><b>${esc(a.nome)}</b>
-        <ul>${(a.pessoas ?? []).map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`).join('')}</div>
-      ${cache.config?.login && !cache.eu?.usuario ? `<p class="sub" data-a>É da equipe? <a href="${urlEntrar('#/')}">Entre com o GitHub</a> para ver as fichas, o planejador 3D e as melhorias.</p>` : ''}
+  return `<section class="wrap secao duas">
+      <div><h2 data-a>Equipe</h2>${e.historico ? `<p class="sub" data-a>${esc(e.historico)}</p>` : ''}</div>
+      <dl class="equipe">${e.areas.map(a => `<div data-a><dt>${esc(a.nome)}</dt><dd>${(a.pessoas ?? []).map(esc).join(', ')}</dd></div>`).join('')}</dl>
     </section>`;
 }
 
 function paginaEntrar(volta) {
   main.innerHTML = `<header class="wrap cab entrar">
       <h1 data-a>Área da equipe</h1>
-      <p class="lead" data-a>A ficha dos drones, o planejador 3D e as melhorias são só para quem faz parte da organização FBOTDrones no GitHub.</p>
+      <p class="sub" data-a>As fichas, o planejador 3D e as melhorias são para quem faz parte da organização FBOTDrones no GitHub.</p>
       <div class="acoes" data-a><a class="botao principal" href="${urlEntrar(volta)}">Entrar com GitHub</a><a class="botao" href="#/">Voltar ao início</a></div>
-      <p class="sub" data-a>Ainda não está na organização? Peça o convite a quem coordena a equipe.</p>
-    </header>${rodape()}`;
+      <p class="sub" data-a>Recebeu um convite? <a href="https://github.com/orgs/FBOTDrones/invitation" target="_blank" rel="noopener">Aceite no GitHub</a> antes de entrar.</p>
+    </header>`;
 }
 
 function paginaSemAcesso() {
   main.innerHTML = `<header class="wrap cab entrar">
       <h1 data-a>Sem acesso</h1>
-      <p class="lead" data-a>Sua conta do GitHub não é membro da organização FBOTDrones. Peça o convite a quem coordena a equipe e entre de novo depois de aceitar.</p>
-      <div class="acoes" data-a><a class="botao" href="#/">Voltar ao início</a></div>
-    </header>${rodape()}`;
+      <p class="sub" data-a>Sua conta do GitHub ainda não faz parte da FBOTDrones. Se você recebeu um convite, aceite e entre de novo. Se não, peça a quem coordena a equipe.</p>
+      <div class="acoes" data-a><a class="botao principal" href="https://github.com/orgs/FBOTDrones/invitation" target="_blank" rel="noopener">Ver convite no GitHub</a><a class="botao" href="${urlEntrar('#/')}">Entrar de novo</a></div>
+    </header>`;
 }
 
 // ---------- páginas ----------
-async function inicio() {
-  const { drones, missoes } = cache;
-  const primeiro = drones[0];
+function inicio() {
+  const { drones, missoes } = cache, fases = missoes.fases ?? [];
+  const total = fases.reduce((s, f) => s + (f.pontuacao_max ?? 0), 0);
+  let atual = drones[0], palco = null;
+  const olhar = d => `<h2>Peça por peça</h2>
+      <p class="p-massa">${textoMassa(d)}</p>
+      ${listaPecas(d)}`;
   main.innerHTML = `
-    <section class="hero">
-      <div class="palco" id="palco" aria-label="Render 3D do drone, girando"></div>
-      <div class="wrap hero-texto">
-        <h1 data-a>FBOT Drones</h1>
-        <p class="hero-sub" data-a>Dois drones open-hardware para a Flying Robot League. Cada peça tem posição, massa e regra conferidas antes de ir para o frame.</p>
-        <div class="acoes" data-a>
-          <a class="botao principal" id="abrir" href="#/layout/${primeiro.id}">Abrir o planejador 3D</a>
-          <a class="botao" href="#/missoes">Ver as fases</a>
-        </div>
-        <div class="troca" role="group" aria-label="Drone em destaque" data-a>
-          ${drones.map((d, i) => `<button type="button" data-id="${d.id}" aria-pressed="${i === 0}">${esc(nomeCurto(d))}</button>`).join('')}
+    <section class="abertura" id="abertura">
+      <div class="estudio">
+        <div class="palco" id="palco"><img class="poster" src="${poster(atual.id)}" alt="Drone ${esc(nomeCurto(atual))} montado, com todas as peças" fetchpriority="high"></div>
+        <div class="wrap estudio-texto">
+          <div class="a-titulo" id="a-titulo">
+            <h1>FBOT Drones</h1>
+            <p>Dois drones que voam sozinhos na Flying Robot League, montados e programados na FURG.</p>
+            <div class="acoes"><button type="button" class="botao tinta" id="desmontar">Desmontar o drone</button></div>
+          </div>
+          <div class="a-pecas" id="a-pecas" inert>${olhar(atual)}</div>
+          <div class="troca" role="group" aria-label="Drone no palco">
+            ${drones.map((d, i) => `<button type="button" data-id="${d.id}" aria-pressed="${i === 0}">${esc(nomeCurto(d))}</button>`).join('')}
+          </div>
         </div>
       </div>
     </section>
+
     <section class="wrap secao">
-      <h2 data-a>Drones</h2>
-      <div class="tiles">${drones.map(d => `<a class="tile" href="#/drone/${d.id}" data-a>
-          <div class="tile-img"><img data-foto="${d.id}" alt="Render do ${esc(nomeCurto(d))}"></div>
-          <div class="tile-rodape">
-            <img class="icone" data-foto="${d.id}" alt="">
-            <div><b>${esc(nomeCurto(d))}</b><span>Fases ${d.fases.join(' e ')} · ${esc(d.controladora.replace(/\s*\(.*\)/, ''))}</span></div>
-            ${selo(d.resumo_regras)}
-          </div></a>`).join('')}</div>
+      <h2 data-a>Um drone para cada par de fases</h2>
+      <div class="par">${drones.map(d => `<article data-a>
+          <h3>${esc(nomeCurto(d))}</h3>
+          <dl class="ficha">
+            <dt>Fases</dt><dd>${d.fases.map(f => esc(fases.find(x => x.id === f)?.nome ?? f)).join(' e ')}</dd>
+            <dt>Controladora</dt><dd>${esc(semParenteses(d.controladora))}</dd>
+            <dt>Computador</dt><dd>${esc(semParenteses(d.computador))}</dd>
+            <dt>Visão</dt><dd>${esc(visao(d))}</dd>
+            <dt>Hélices</dt><dd>${d.helice_pol}"${d.protetor_helice ? ', com protetor' : ''}</dd>
+          </dl>
+          <a class="seguir" href="#/drone/${d.id}">Ficha completa</a></article>`).join('')}</div>
     </section>
+
     <section class="wrap secao">
-      <h2 data-a>Fases da competição</h2>
-      <div class="linhas">${(missoes.fases ?? []).map(linhaFase).join('')}</div>
+      <h2 data-a>Quatro fases, até ${nf(total)} pontos</h2>
+      <ul class="linhas">${fases.map(f => linhaFase(f)).join('')}</ul>
     </section>
     <section class="wrap secao duas">
-      <h2 data-a>Regras para todas as fases</h2>
+      <h2 data-a>As regras que decidem o projeto</h2>
       <ul class="regras-texto">${(missoes.regras_gerais ?? []).map(t => `<li data-a>${esc(t)}</li>`).join('')}</ul>
-    </section>${secaoEquipe()}${rodape()}`;
+    </section>${secaoEquipe()}`;
 
-  const palco = main.querySelector('#palco');
-  let parar = null;
-  const mostrar = async id => {
-    parar?.(); limpar = limpar.filter(f => f !== parar);
-    palco.classList.remove('pronto');
-    await palcoAoVivo(palco, id); parar = limpar.at(-1);
-    main.querySelector('#abrir').href = `#/layout/${id}`;
+  const sec = main.querySelector('#abertura'), el = main.querySelector('#palco');
+  const titulo = main.querySelector('#a-titulo'), pecas = main.querySelector('#a-pecas');
+  const largo = matchMedia('(min-width: 900px)');
+  let grau = 0;
+  const desvio = () => (largo.matches ? [0.17, 0] : [0, -0.17 - 0.09 * grau]);   // no celular o drone aberto sobe para não cobrir a lista
+  // Rolar a abertura abre a vista explodida: o texto dá lugar à lista de peças.
+  const aoRolar = () => {
+    const curso = sec.offsetHeight - innerHeight + 64;
+    const v = curso > 40 ? Math.min(1, Math.max(0, scrollY / (curso * 0.72))) : 0, aberto = v > 0.45;
+    palco?.explodir(v);
+    if (v !== grau) { grau = v; if (!largo.matches) aoTrocarTela(); }
+    titulo.classList.toggle('fora', aberto); pecas.classList.toggle('dentro', aberto);
+    titulo.inert = aberto; pecas.inert = !aberto;
+    if (!aberto) palco?.destacar(null);
   };
-  main.querySelectorAll('.troca button').forEach(b => b.onclick = () => {
+  const aoTrocarTela = () => palco?.deslocar(...desvio());
+  addEventListener('scroll', aoRolar, { passive: true }); largo.addEventListener('change', aoTrocarTela);
+  limpar.push(() => { removeEventListener('scroll', aoRolar); largo.removeEventListener('change', aoTrocarTela); });
+  main.querySelector('#desmontar').onclick = () => scrollTo({ top: (sec.offsetHeight - innerHeight + 64) * 0.8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  ligarPecas(pecas, () => palco);
+  main.querySelectorAll('.troca button').forEach(b => b.onclick = async () => {
+    atual = drones.find(d => d.id === b.dataset.id);
     main.querySelectorAll('.troca button').forEach(x => x.setAttribute('aria-pressed', x === b));
-    mostrar(b.dataset.id);
+    pecas.innerHTML = olhar(atual); ligarPecas(pecas, () => palco);
+    if (palco) { el.classList.add('trocando'); await palco.trocar(await detalhe(atual.id)); el.classList.remove('trocando'); }
+    else el.querySelector('.poster').src = poster(atual.id);
   });
-  mostrar(primeiro.id);
-  preencherFotos();
+  ligarPalco(el, atual.id, { desvio }).then(p => { palco = p; sec.classList.toggle('sem3d', !p); aoRolar(); });
+}
+const visao = d => (d.componentes ?? []).filter(c => ['zed2i', 'livox', 'webcam', 'flow'].includes(c.id))
+  .map(c => ({ zed2i: 'ZED 2i', livox: 'Livox Mid-360', webcam: 'câmera para baixo', flow: 'fluxo óptico' }[c.id])).join(', ');
+function textoMassa(d) {
+  const { total, faltando } = massaTotal(d, { semBateria: true });
+  const lim = limitesDoDrone(d, cache.missoes.fases ?? []).massa_max_g;
+  if (faltando.length) return 'Ainda falta pesar o frame e a cápsula para fechar a massa total.';
+  return `${nf(total / 1000, 2)}\u00a0kg sem bateria${lim ? `, ${total <= lim ? 'dentro' : 'acima'} do limite de ${nf(lim / 1000)}\u00a0kg da competição` : ''}.`;
 }
 
 async function paginaDrone(id) {
   const [dados, sim, melhorias] = await Promise.all([detalhe(id), api(`/drones/${id}/sim`), api('/melhorias')]);
   const { drone: d, analise: a } = dados;
-  const fr = d.frame ?? {};
-  const I = sim.inercia_kg_m2;
-  const est = t => `<span class="est">${t}</span>`;
+  const fr = d.frame ?? {}, I = sim.inercia_kg_m2;
   const linhas = [
-    ['Frame', `${esc(fr.tipo)} · entre eixos ${fr.entre_eixos_mm ?? est('não medido')} mm`],
-    ['Hélice', `${d.helice_pol ?? '?'}"` + (d.protetor_helice ? ' com protetor' : '')],
-    ['Firmware', esc(d.firmware)], ['Controladora', esc(d.controladora)], ['Computador de bordo', esc(d.computador)],
-    ['Telemetria', esc(d.telemetria)], ['Bateria', esc(d.bateria)],
-    ['CG (x, y, z)', `${sim.cg_mm.map(v => v.toFixed(1)).join(', ')} mm`],
-    ['Inércia (kg·m²)', I ? `Ixx ${I.ixx.toExponential(3)} · Iyy ${I.iyy.toExponential(3)} · Izz ${I.izz.toExponential(3)}` : est('massa incompleta')],
-    ['Código', `<code>${esc(d.repositorio)}</code>`],
+    ['Frame', `${esc(fr.tipo)}, ${fr.entre_eixos_mm ? `${nf(fr.entre_eixos_mm)} mm entre eixos` : 'entre eixos a medir'}`],
+    ['Hélices', `${d.helice_pol ?? '?'}"${d.protetor_helice ? ', com protetor' : ''}`],
+    ['Controladora', esc(d.controladora)], ['Firmware', esc(d.firmware)], ['Computador', esc(d.computador)],
+    ['Telemetria', esc(d.telemetria)], ['Bateria', esc(d.bateria)], ['Código', esc(d.repositorio)],
   ];
-  const fonte = f => `<span class="fonte ${esc(f ?? 'estimado')}">${esc(f ?? 'estimado')}</span>`;
-  const comps = (d.componentes ?? []).map(c => `<tr><td>${esc(c.nome)}${c.bateria ? ' <span class="meta">(bateria)</span>' : ''}${c.ref ? `<br><span class="meta">${esc(c.ref)}</span>` : ''}</td>
-      <td class="num">${c.massa_g ?? '?'} g</td><td>${fonte(c.fonte)}</td><td class="num">${(c.dim_mm ?? []).join(' × ')} mm</td></tr>`).join('');
-  const itens = (fr.massa_itens ?? []).map(i => `<tr><td>${esc(i.item)}</td><td class="num">${i.massa_g ?? '?'} g</td><td>${fonte(i.fonte)}</td><td class="meta">${esc(i.ref ?? '')}</td></tr>`).join('');
-  const numero = (v, u, r) => `<div data-a><b>${v}</b><span>${u}</span><small>${r}</small></div>`;
+  const massa = (v, f) => `<td class="num">${v == null ? 'a pesar' : `${nf(v, v % 1 ? 1 : 0)} g`}</td><td>${fonte(f)}</td>`;
+  const itens = [
+    ...(d.componentes ?? []).map(c => `<tr><td>${esc(c.nome)}</td>${massa(c.massa_g, c.fonte)}<td class="num">${(c.dim_mm ?? []).map(v => nf(v)).join(' × ')}</td><td class="meta">${esc(c.ref ?? '')}</td></tr>`),
+    ...(fr.massa_itens ?? []).map(i => `<tr><td>${esc(i.item)}</td>${massa(i.massa_g, i.fonte)}<td class="num"></td><td class="meta">${esc(i.ref ?? '')}</td></tr>`)].join('');
+  const numero = (v, u, r) => `<div data-a><dd>${v}${u ? `<span>${u}</span>` : ''}</dd><dt>${r}</dt></div>`;
+  const parcial = a.massa_frame_g == null ? ' (sem o frame)' : '';
+  const abertas = melhorias.filter(m => m.drone === d.id && m.status !== 'feito');
 
   main.innerHTML = `
-    <section class="hero hero-drone">
-      <div class="palco" id="palco" aria-label="Render 3D do ${esc(nomeCurto(d))}, girando"></div>
-      <div class="wrap hero-texto">
-        <h1 data-a>${esc(nomeCurto(d))}</h1>
-        <p class="hero-sub" data-a>Fases ${d.fases.map(f => `<a href="#/missao/${f}">${f}</a>`).join(' e ')} da FRL · ${esc(d.firmware)} · ${esc(d.controladora)}</p>
-        <div class="acoes" data-a><a class="botao principal" href="#/layout/${d.id}">Abrir no planejador 3D</a></div>
+    <section class="estudio curto">
+      <div class="palco" id="palco"><img class="poster" src="${poster(d.id)}" alt="Drone ${esc(nomeCurto(d))} montado"></div>
+      <div class="wrap estudio-texto">
+        <div class="a-titulo">
+          <h1>${esc(nomeCurto(d))}</h1>
+          <p>${d.fases.map(f => { const x = (cache.missoes.fases ?? []).find(y => y.id === f); return `<a href="#/missao/${f}">Fase ${f}${x ? `, ${esc(x.nome.toLowerCase())}` : ''}</a>`; }).join('<br>')}</p>
+          <div class="acoes"><a class="botao principal" href="#/layout/${d.id}">Abrir no planejador</a></div>
+        </div>
+        <label class="abrir-vista"><span>Montado</span><input type="range" id="vista" min="0" max="100" value="0" aria-label="Vista explodida"><span>Desmontado</span></label>
       </div>
     </section>
-    <section class="wrap numeros">
-      ${numero(a.massa_sem_bateria_g, 'g', 'sem bateria')}
-      ${numero(a.massa_com_bateria_g, 'g', 'com bateria')}
-      ${numero(fr.entre_eixos_mm ?? '?', 'mm', 'entre eixos')}
-      ${numero(a.pendencias.length, '', a.pendencias.length === 1 ? 'medida a confirmar' : 'medidas a confirmar')}
-    </section>
+    <dl class="wrap numeros">
+      ${numero(nf(a.massa_sem_bateria_g), 'g', `sem bateria${parcial}`)}
+      ${(d.componentes ?? []).some(c => /bateria/.test(c.id) && c.massa_g == null) ? numero('?', '', 'com bateria, falta pesar') : numero(nf(a.massa_com_bateria_g), 'g', `com bateria${parcial}`)}
+      ${numero(Math.hypot(sim.cg_mm[0], sim.cg_mm[1]).toLocaleString('pt-BR', { maximumFractionDigits: 1 }), 'mm', 'CG fora do centro')}
+      ${numero(nf(a.pendencias.length), '', a.pendencias.length === 1 ? 'medida a confirmar' : 'medidas a confirmar')}
+    </dl>
     <section class="wrap secao duas">
       <h2 data-a>Regulamento</h2>
-      <ul class="checagens">${a.regras.map(x => `<li data-a>${selo(x.status)}<div><b>${esc(x.nome)}</b><span>${esc(x.detalhe)}</span></div></li>`).join('')}</ul>
+      <ul class="checagens">${a.regras.map(x => `<li data-a>${selo(x.status)}<div><b>${esc(x.nome)}</b><span>${esc(virgula(x.detalhe))}</span></div></li>`).join('')}</ul>
     </section>
     <section class="wrap secao duas">
       <h2 data-a>Especificação</h2>
       <dl class="ficha" data-a>${linhas.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
     </section>
-    <section class="wrap secao duas">
-      <h2 data-a>O que falta medir</h2>
-      ${a.pendencias.length ? `<ul class="checagens">${a.pendencias.map(p => `<li data-a>${selo(p.fonte === 'falta' ? 'falha' : 'medir', p.fonte)}<div><b>${esc(p.item)}</b></div></li>`).join('')}</ul>`
-        : '<p class="sub" data-a>Tudo medido ou de datasheet.</p>'}
-    </section>
     <section class="wrap secao">
-      <h2 data-a>Massa do frame, ${a.massa_frame_g ?? '?'} g</h2>
-      <div class="rolagem" data-a><table><thead><tr><th>Item</th><th>Massa</th><th>Fonte</th><th>Referência</th></tr></thead><tbody>${itens}</tbody></table></div>
-    </section>
-    <section class="wrap secao">
-      <h2 data-a>Componentes</h2>
-      <div class="rolagem" data-a><table><thead><tr><th>Componente</th><th>Massa</th><th>Fonte</th><th>Dimensões (x × y × z)</th></tr></thead><tbody>${comps}</tbody></table></div>
+      <h2 data-a>Peças e massas</h2>
+      <div class="rolagem" data-a><table><thead><tr><th>Peça</th><th class="num">Massa</th><th>Fonte</th><th class="num">Envelope (mm)</th><th>Referência</th></tr></thead><tbody>${itens}</tbody></table></div>
+      ${a.pendencias.length ? `<p class="sub nota" data-a>Falta pesar ou medir: ${a.pendencias.map(p => esc(semParenteses(p.item))).join(', ')}. Ao confirmar, troque a fonte para "medido" no drones.yaml.</p>` : ''}
     </section>
     <section class="wrap secao duas">
-      <h2 data-a>Para o simulador</h2>
-      <div data-a><p class="sub">Bloco &lt;inertial&gt; do Gazebo, calculado do layout salvo (<a href="/api/drones/${d.id}/sim">JSON</a>).</p>
-      <pre class="sdf">${esc(sim.sdf_inertial)}</pre></div>
+      <h2 data-a>Melhorias abertas</h2>
+      <div data-a>${abertas.length ? tabelaMelhorias(abertas, false) : `<p class="sub">Nenhuma por enquanto. <a href="#/melhorias/${d.id}">Registrar uma</a></p>`}</div>
     </section>
-    <section class="wrap secao">
-      <h2 data-a>Melhorias</h2>
-      <div data-a>${tabelaMelhorias(melhorias.filter(m => m.drone === d.id), false)}</div>
-    </section>${rodape()}`;
-  palcoAoVivo(main.querySelector('#palco'), id);
+    <section class="wrap secao duas">
+      <h2 data-a>Simulador</h2>
+      <div data-a><p class="sub">CG em ${sim.cg_mm.map(v => nf(v, 1)).join(', ')} mm (x, y, z).${I ? '' : ' A inércia depende das massas que faltam.'} <a href="/api/drones/${d.id}/sim">JSON completo</a></p>
+      <details><summary>Bloco inertial do Gazebo</summary><pre class="sdf">${esc(sim.sdf_inertial)}</pre></details></div>
+    </section>`;
+  const largo = matchMedia('(min-width: 900px)'), desvio = () => (largo.matches ? [0.17, 0] : [0, -0.14]);
+  const vista = main.querySelector('#vista');
+  ligarPalco(main.querySelector('#palco'), id, { desvio }).then(p => {
+    if (!p) { vista.closest('label').hidden = true; return; }
+    vista.oninput = () => { p.explodir(vista.value / 100); vista.style.setProperty('--v', `${vista.value}%`); };
+    vista.oninput();
+    const f = () => p.deslocar(...desvio()); largo.addEventListener('change', f); limpar.push(() => largo.removeEventListener('change', f));
+  });
 }
 
 function paginaMissoes() {
   main.innerHTML = `<header class="wrap cab">
-      <h1 data-a>Fases da competição</h1>
-      <p class="sub" data-a>Uma página por fase, com o pipeline de autonomia, os limites do regulamento e onde está o código.</p></header>
-    <section class="wrap secao topo0">
-      <div class="linhas">${(cache.missoes.fases ?? []).map(f => linhaFase(f).replace('</a>',
-        `<span class="l-resumo">${esc(f.resumo)}</span></a>`)).join('')}</div>
-    </section>${rodape()}`;
+      <h1 data-a>Fases</h1>
+      <p class="sub" data-a>O que cada fase pede, qual drone voa e onde está o código.</p></header>
+    <section class="wrap secao topo0"><ul class="linhas">${(cache.missoes.fases ?? []).map(f => linhaFase(f, true)).join('')}</ul></section>`;
 }
 
+const LIMITES = { massa_max_g: ['Massa sem bateria', v => `até ${nf(v)} g`], entre_eixos_max_mm: ['Entre eixos', v => `até ${nf(v)} mm`],
+  helice_max_pol: ['Hélice', v => `até ${v}"`], protetor_obrigatorio: ['Protetor de hélice', v => (v ? 'obrigatório' : 'opcional')] };
 function paginaMissao(id) {
-  const f = (cache.missoes.fases ?? []).find(x => x.id === id);
-  if (!f) { main.innerHTML = '<div class="wrap cab"><p class="erro">Fase não encontrada.</p></div>'; return; }
-  const lim = Object.entries(f.limites ?? {}).map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('');
+  const fases = cache.missoes.fases ?? [], f = fases.find(x => x.id === id);
+  if (!f) { main.innerHTML = '<div class="wrap cab"><h1>Fase não encontrada</h1><p class="sub"><a href="#/missoes">Ver as fases</a></p></div>'; return; }
+  const lim = Object.entries(f.limites ?? {}).map(([k, v]) => { const [n, t] = LIMITES[k] ?? [k.replace(/_/g, ' '), String]; return `<dt>${esc(n)}</dt><dd>${esc(t(v))}</dd>`; }).join('');
+  const outra = fases.find(x => x.id === id + 1);
   main.innerHTML = `<header class="wrap cab">
-      <h1 data-a>Fase ${f.id}: ${esc(f.nome)}</h1>
-      <p class="sub" data-a><a href="#/drone/${f.drone}">${esc(nomeDrone(f.drone))}</a> · até ${f.pontuacao_max} pts · ${seloFase(f.status)}</p>
+      <h1 data-a>${esc(f.nome)}</h1>
       <p class="lead" data-a>${esc(f.resumo)}</p></header>
     <section class="wrap secao duas">
-      <h2 data-a>Pipeline de autonomia</h2>
-      <ol class="pipeline">${(f.pipeline ?? []).map(p => `<li data-a>${esc(p)}</li>`).join('')}</ol>
+      <h2 data-a>Fase ${f.id}</h2>
+      <dl class="ficha" data-a><dt>Drone</dt><dd><a href="#/drone/${f.drone}">${esc(nomeDrone(f.drone))}</a></dd>
+        <dt>Pontuação máxima</dt><dd>${nf(f.pontuacao_max)} pontos</dd><dt>Situação</dt><dd>${seloFase(f.status)}</dd>${lim}
+        <dt>Código</dt><dd><code>${esc(f.codigo)}</code></dd></dl>
     </section>
     <section class="wrap secao duas">
-      <h2 data-a>Limites da fase</h2>
-      <dl class="ficha" data-a>${lim}<dt>Código</dt><dd><code>${esc(f.codigo)}</code></dd></dl>
-    </section>${rodape()}`;
+      <h2 data-a>Como o drone resolve</h2>
+      <ol class="pipeline">${(f.pipeline ?? []).map(p => `<li data-a>${esc(p)}</li>`).join('')}</ol>
+    </section>
+    ${outra ? `<nav class="wrap secao" aria-label="Próxima fase"><a class="proxima" href="#/missao/${outra.id}" data-a><span>Fase ${outra.id}</span>${esc(outra.nome)}</a></nav>` : ''}`;
 }
 
 function tabelaMelhorias(lista, editavel) {
-  if (!lista.length) return '<p class="sub">Nenhuma melhoria registrada.</p>';
   const ordem = { alta: 0, media: 1, baixa: 2 }, ordSt = { andamento: 0, aberto: 1, feito: 2 };
   lista = [...lista].sort((a, b) => (ordSt[a.status] - ordSt[b.status]) || (ordem[a.prioridade] - ordem[b.prioridade]));
-  const opc = (vals, atual) => vals.map(v => `<option ${v === atual ? 'selected' : ''}>${v}</option>`).join('');
-  return `<div class="rolagem"><table><thead><tr><th>Melhoria</th><th>Drone</th><th>Prioridade</th><th>Status</th><th>Responsável</th></tr></thead><tbody>
-    ${lista.map(m => editavel ? `<tr data-id="${m.id}"><td>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">#${m.id}</a> ` : ''}${esc(m.titulo)}</td><td>${esc(m.drone)}</td>
+  const opc = (vals, atual) => vals.map(v => `<option value="${v}" ${v === atual ? 'selected' : ''}>${ROTULO[v]}</option>`).join('');
+  const nome = m => `${esc(m.titulo)}${m.url ? ` <a class="ref" href="${esc(m.url)}" target="_blank" rel="noopener">#${m.id}</a>` : ''}`;
+  const de = m => esc(m.drone === 'geral' ? 'Geral' : nomeDrone(m.drone));
+  return `<div class="rolagem"><table${editavel ? ' class="empilha"' : ''}><thead><tr><th>Melhoria</th>${editavel ? '<th>Drone</th>' : ''}<th>Prioridade</th><th>Situação</th><th>Responsável</th></tr></thead><tbody>
+    ${lista.map(m => editavel ? `<tr data-id="${m.id}" class="${m.status === 'feito' ? 'feita' : ''}"><td>${nome(m)}</td><td class="meta">${de(m)}</td>
       <td><select data-campo="prioridade" aria-label="Prioridade">${opc(['alta', 'media', 'baixa'], m.prioridade)}</select></td>
-      <td><select data-campo="status" aria-label="Status">${opc(['aberto', 'andamento', 'feito'], m.status)}</select></td>
-      <td><input data-campo="responsavel" aria-label="Responsável" value="${esc(m.responsavel)}" placeholder="nome" size="12"></td></tr>`
-    : `<tr><td>${esc(m.titulo)}</td><td>${esc(m.drone)}</td><td>${selo(m.prioridade, m.prioridade)}</td>
-      <td>${selo(m.status === 'feito' ? 'ok' : m.status === 'andamento' ? 'aviso' : 'medir', m.status)}</td><td>${esc(m.responsavel) || '-'}</td></tr>`).join('')}</tbody></table></div>`;
+      <td><select data-campo="status" aria-label="Situação">${opc(['aberto', 'andamento', 'feito'], m.status)}</select></td>
+      <td><input data-campo="responsavel" aria-label="Responsável" value="${esc(m.responsavel)}" placeholder="ninguém" size="14"></td></tr>`
+    : `<tr><td>${nome(m)}</td><td>${ROTULO[m.prioridade]}</td><td>${selo(m.status === 'andamento' ? 'aviso' : 'neutro', ROTULO[m.status])}</td><td>${esc(m.responsavel) || 'ninguém'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 async function paginaMelhorias(filtro) {
   const todas = await api('/melhorias');
   const opcoes = ['todos', ...cache.drones.map(d => d.id), 'geral'];
+  const rotulo = o => ROTULO[o] ?? nomeDrone(o);
   const lista = filtro === 'todos' ? todas : todas.filter(m => m.drone === filtro);
-  const origem = cache.config?.github
-    ? `Sincronizado com as Issues de <a href="https://github.com/${esc(cache.config.org)}/${esc(cache.config.repo_backlog)}/issues?q=label%3Amelhoria" target="_blank" rel="noopener">${esc(cache.config.org)}/${esc(cache.config.repo_backlog)}</a>.`
-    : 'GitHub não configurado: as melhorias ficam em <code>data/melhorias.yaml</code>. Configure GITHUB_TOKEN e GITHUB_ORG para usar as Issues.';
+  const conta = o => (o === 'todos' ? todas : todas.filter(m => m.drone === o)).filter(m => m.status !== 'feito').length;
+  const c = cache.config ?? {};
+  const origem = c.github
+    ? `Cada item é uma <a href="https://github.com/${esc(c.org)}/${esc(c.repo_backlog)}/issues?q=label%3Amelhoria" target="_blank" rel="noopener">issue no GitHub</a>. O que muda aqui muda lá.`
+    : 'Neste computador as melhorias ficam em data/melhorias.yaml, porque o GitHub não está configurado.';
   main.innerHTML = `<header class="wrap cab">
       <h1 data-a>Melhorias</h1><p class="sub" data-a>${origem}</p></header>
     <section class="wrap secao topo0">
-      <div class="barra" data-a>
-        <div class="filtros" role="group" aria-label="Filtrar por drone">${opcoes.map(o => `<button type="button" aria-pressed="${o === filtro}" data-f="${o}">${esc(o)}</button>`).join('')}</div>
-        <form class="form-linha" id="nova">
-          <input name="titulo" placeholder="Nova melhoria" aria-label="Nova melhoria" required minlength="3">
-          <select name="drone" aria-label="Drone">${opcoes.slice(1).map(o => `<option ${o === filtro ? 'selected' : ''}>${o}</option>`).join('')}</select>
-          <select name="prioridade" aria-label="Prioridade"><option>alta</option><option selected>media</option><option>baixa</option></select>
-          <button class="botao principal">Adicionar</button><span id="msg" class="erro"></span>
-        </form>
-      </div>
-      <div data-a>${tabelaMelhorias(lista, true)}</div>
-    </section>${rodape()}`;
+      <form class="nova" id="nova" data-a>
+        <input name="titulo" placeholder="O que dá para melhorar?" aria-label="Nova melhoria" required minlength="3" autocomplete="off">
+        <select name="drone" aria-label="Drone">${opcoes.slice(1).map(o => `<option value="${o}" ${o === filtro ? 'selected' : ''}>${esc(rotulo(o))}</option>`).join('')}</select>
+        <select name="prioridade" aria-label="Prioridade">${['alta', 'media', 'baixa'].map(p => `<option value="${p}" ${p === 'media' ? 'selected' : ''}>Prioridade ${ROTULO[p].toLowerCase()}</option>`).join('')}</select>
+        <button class="botao principal">Adicionar</button>
+      </form>
+      <p id="msg" class="erro" role="alert"></p>
+      <div class="filtros" role="group" aria-label="Filtrar por drone" data-a>${opcoes.map(o => `<button type="button" aria-pressed="${o === filtro}" data-f="${o}">${esc(rotulo(o))} <span>${conta(o)}</span></button>`).join('')}</div>
+      <div data-a>${lista.length ? tabelaMelhorias(lista, true) : `<p class="vazio">Nada registrado${filtro === 'todos' ? '' : ` para ${esc(rotulo(filtro))}`}. Escreva a primeira melhoria no campo acima.</p>`}</div>
+    </section>`;
   main.querySelectorAll('.filtros button').forEach(b => b.onclick = () => { location.hash = `#/melhorias/${b.dataset.f}`; });
   main.querySelector('#nova').onsubmit = async e => {
     e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
-    try { await api('/melhorias', { method: 'POST', body: f }); await paginaMelhorias(filtro); animarEntrada(); }
-    catch (err) { main.querySelector('#msg').textContent = err.message; }
+    const f = Object.fromEntries(new FormData(e.target)), b = e.target.querySelector('button');
+    b.disabled = true; b.textContent = 'Adicionando…';
+    try { await api('/melhorias', { method: 'POST', body: f }); await paginaMelhorias(filtro); animarEntrada(); main.querySelector('#nova input').focus(); }
+    catch (err) { main.querySelector('#msg').textContent = `Não deu para adicionar: ${err.message}`; b.disabled = false; b.textContent = 'Adicionar'; }
   };
   main.querySelectorAll('tr[data-id] [data-campo]').forEach(el => el.onchange = async () => {
     const id = el.closest('tr').dataset.id;
     try {
       await api(`/melhorias/${id}`, { method: 'PATCH', body: { [el.dataset.campo]: el.value } });
-      el.insertAdjacentHTML('afterend', '<span class="aviso-salvo">salvo</span>');
-      setTimeout(() => el.parentElement.querySelector('.aviso-salvo')?.remove(), 1200);
-      invalidar();
-    } catch (err) { alert(err.message); }
+      if (el.dataset.campo === 'status') el.closest('tr').classList.toggle('feita', el.value === 'feito');
+      el.classList.add('salvo'); setTimeout(() => el.classList.remove('salvo'), 1200);
+      main.querySelector('#msg').textContent = '';
+    } catch (err) { main.querySelector('#msg').textContent = `Não salvou: ${err.message}`; }
   });
 }
 
